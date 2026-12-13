@@ -1,6 +1,6 @@
-# EventMind 人员分工与接口对齐规范 v3（最终版）
+# EventMind 人员分工与接口对齐规范 v3
 
-> 2 人前端 + 2 人后端 + 每人一个 Agent。本文是唯一的执行口径，与 `contracts/openapi.json` 冲突时以本文件为准并同步修改 OpenAPI。
+> 2 人前端 + 2 人后端 + 每人一个 Agent。本文定义任务归属。[OpenAPI](../contracts/openapi.json) 定义 HTTP 字段和路径，[Python 类型](../backend/planning/contracts.py) 定义 Agent 输入和输出。
 
 ## 0. 角色代号
 
@@ -11,6 +11,17 @@
 | **BE-1** | 后端一 · 平台与编排 | `backend/core/`、`backend/planning/` | `AG-SCHED` 资源调度 |
 | **BE-2** | 后端二 · 生效与模型 | `backend/operations/`、`backend/planning/model/` | `AG-PLAN` 动态规划 |
 
+## 每人第一笔可独立交付的代码
+
+| 组员 | 第一天写什么 | 接入真实依赖前用什么 | 独立验收 |
+| --- | --- | --- | --- |
+| FE-1 · FE1-01 / FE1-02 | 指挥台骨架和事件 Agent 控制样例 | OpenAPI 的事件、候选、审批样例；复用 FE-2 的客户端签名 | mock 演示上报、候选、无解、驳回和越权；用场地管理员、指挥负责人和工作人员账号切换场景 |
+| FE-2 · FE2-01 / FE2-02 | 会话壳、生成类型的共享客户端、影响 Agent 样例 | OpenAPI 的 V1/V2 与签到回执样例 | mock 演示换场公告、新签到、重复签到及错误态 |
+| BE-1 · BE1-01 / BE1-02 | 启动入口、认证框架、快照、规则和编排调用端 | 四个 Agent 的 typed stub、BE-2 的发布读接口签名 | 演示数据下能启动、检查健康、筛出合规场地，无解时无候选 |
+| BE-2 · BE2-01 / BE2-02 | 审批签名、签到存储接口、stub 模型运行器和动态规划 Agent 样例 | 固定待审候选、BE-1 快照和权限 stub | 用固定候选批准或驳回；对同一签到重试返回同一回执 |
+
+共享前端客户端由 FE-2 维护在 `frontend/shared/`。mock 入口归 FE-2，`frontend/mocks/console/` 归 FE-1，`frontend/mocks/portal/` 归 FE-2。BE-1 管迁移合并顺序，各表的业务变更由所属模块提出。跨岗接口以同一版本为基线，合并前由提供方与消费方各核对一个成功和失败路径。
+
 ## 1. 人日账（净额，已含第 8 节削减）
 
 | | 内容 | 人日 |
@@ -20,26 +31,26 @@
 | BE-1 | 会话与授权 1.25 / 活动与快照 0.75 / 规则 0.5 / 编排器 1.25 / AG-SCHED 0.75 / 迁移 0.25 / 部署与健康 0.75 | **5.5** |
 | BE-2 | 版本与 activatePlan 1.0 / 审批发布 1.25 / 任务反馈 0.5 / 通知视图 0.25 / 签到 1.0 / 模型平台 1.0 / AG-PLAN 0.5 | **5.5** |
 
-合计 20.0。后端组比前端组重 2 人日，这是「2 前 2 后」切法的固有代价，靠前端接 e2e 场景、mock 体系和演示脚本对冲。
+合计 20 人日。后端各估 5.5 人日，超出 5 个开发日各 0.5 人日。第五天交付以 stub 模型配四个实际可调用 Agent 为基线，真实供应方联调放在主线验收通过后的缓冲时间。前端承担自己的 mock 和界面验收证据。
 
 ## 2. 每人交付清单
 
 ### FE-1 · 指挥台
 
-1. 异常列表与上报表单（`POST /incidents`）、风险标签（来自 AG-EVENT）
+1. 异常列表与上报表单（`POST /activities/{activityId}/incidents`）、风险标签（来自 AG-EVENT）
 2. 规划进度（1s 轮询，终态停止，30s 后提示稍后查看）
-3. 候选差异视图（`GET /candidates/{id}`）、排除理由、无解状态
-4. 审批确认（`POST /approvals`）：批准 / 驳回 + 意见，处理 409 与 422
-5. 任务卡（`GET /me/tasks`、`POST feedback`）
-6. `frontend/mocks/` 五套 fixture：成功、无解、驳回、越权、重复签到
+3. 候选差异视图（`GET /activities/{activityId}/candidates/{candidateId}`）、排除理由、无解状态
+4. 审批确认（`POST /activities/{activityId}/approvals`）：批准 / 驳回 + 意见，处理 409 与 422
+5. 任务卡（`GET /me/tasks`、`POST /activities/{activityId}/tasks/{taskId}/feedback`）
+6. 负责指挥台四套 fixture：成功、无解、驳回、越权
 
 ### FE-2 · 门户
 
 1. 登录壳、会话恢复、角色导航、统一 API 客户端（由 `openapi.json` 生成类型）
-2. 参与者门户：已发布计划、地点、受影响提示（`GET /published-plan`）
+2. 参与者门户：已发布计划、地点、受影响提示（`GET /activities` 的 `items[].publishedPlan`）
 3. 签到页：扫码入口 → 登录 → 提交 token → 结果（新签 / 已签 / 无效 / 窗口关闭）
 4. 移动端适配与真机核对
-5. 五套错误态页面（401 / 403 / 404 / 409 / 422）
+5. 门户与签到错误态，维护前端共享 mock 启动入口及重复签到 fixture
 
 ### BE-1 · 平台与编排
 
@@ -57,33 +68,18 @@
 3. 模型平台：适配器、输出结构校验、超时重试、`AgentRun` 记录、四类失败分流、评测 fixture
 4. `AG-PLAN` 动态规划 Agent
 
-## 3. Agent 接口（唯一事实源：`backend/planning/contracts.py`，BE-1 维护）
+## 3. Agent 接口
 
-### 3.1 统一信封
+统一类型在 [contracts.py](../backend/planning/contracts.py)。各入口导出 `run(payload, ctx)`，按下表的 Protocol 编写。BE-1 的编排器负责调用与保存阶段结果，BE-2 的模型适配器负责外部调用与结构校验，通过启动入口注入编排器。Agent 只转换输入和可选结构化模型结果。默认 `ctx.model_output=None` 即可开发验证。四个 Agent 均为独立可调用的 Python 单元。
 
-```json
-// StageResult —— 编排器每阶段一条
-{"stage":"EVENT_ANALYSIS","status":"OK|DEGRADED|FAILED","output":{},"runId":"run-01","errorCode":null}
-```
+| 组员与代码入口 | 类型与输出 | 出错时由编排器执行 |
+| --- | --- | --- |
+| FE-1 · `backend/planning/agents/event/run.py` | `EventAgent`。事件严重级、风险标签、事实与 0–1 置信度 | 严重级 UNKNOWN，清空标签，可继续规划 |
+| FE-2 · `backend/planning/agents/impact/run.py` | `ImpactAgent`。受影响活动、关系说明和按角色统计的通知建议 | 影响摘要为空，按确定性规则生成受影响接收人 |
+| BE-1 · `backend/planning/agents/schedule/run.py` | `ScheduleAgent`。场地列表、排序证据、排除原因和已搜索范围 | 用 `validateVenue` 完成确定性扫描 |
+| BE-2 · `backend/planning/agents/plan/run.py` | `PlanAgent`。根据已选场地生成等价方案、理由和假设 | 用系统模板生成理由，实际变更由实体数据计算 |
 
-```json
-// AgentRun —— 每次模型调用一条，落库
-{"runId":"run-01","jobId":"job-01","stage":"RESOURCE_SCHEDULING","provider":"stub|deepseek",
- "model":"deepseek-chat","promptVersion":"v1","status":"OK|TIMEOUT|INVALID_OUTPUT|RULES_MISMATCH|PROVIDER_ERROR",
- "latencyMs":812,"tokensIn":1200,"tokensOut":340,"errorCode":null,
- "startedAt":"2026-12-10T02:00:00Z","finishedAt":"2026-12-10T02:00:01Z"}
-```
-
-**规则**：每个 Agent 都是纯函数 `(input, ctx) -> output`，不得读写数据库、不得发通知、不得决定「选哪个场地」。
-
-### 3.2 四个 Agent 的签名与产出
-
-| | `AG-EVENT`（FE-1） | `AG-IMPACT`（FE-2） | `AG-SCHED`（BE-1） | `AG-PLAN`（BE-2） |
-| --- | --- | --- | --- | --- |
-| 输入 | `incident`、`plan` | `incident`、`plan`、`venues`、`reservations` | `snapshot`、`excludeVenueId` | `snapshot`、`chosenVenueId`、`exclusions` |
-| 输出 | `severity`、`riskTags[]`、`facts{venueName,affectedSessions,crowdEstimate}`、`confidence` | `affectedActivities[{activityId,relation,reason}]`、`affectedRoles[]`、`notificationTargets[{role,count}]` | `candidates[{venueId,rank,feasible,exclusionReason?}]`、`noSolution`、`searchedVenueIds[]` | `proposal{toVenueId,startAt,endAt}`、`diff{venue,sessions,resourceChanges}`、`rationale`、`assumptions[]` |
-| 影响 | 只影响指挥台的标签与排序理由 | 只影响门户提示与通知对象 | 只影响排除理由与展示排序 | 只影响差异展示与审批依据 |
-| 失败降级 | `severity=UNKNOWN`，流程继续 | 空列表 + `IMPACT_UNAVAILABLE` | **回退确定性扫描**，候选照常产出 | 用模板生成 `rationale`，差异取自实体数据 |
+每人负责在各自目录配一个合成 fixture，至少覆盖一个成功输入和一个退化场景。每阶段由编排器关联 `StageResult.run_id`，模型运行记录由 BE-2 的运行器提供，运行号由编排器归集。影响结果用于解释，接收人和场地由服务端业务规则确定。
 
 ### 3.3 确定性护栏（最重要的一条）
 
@@ -93,16 +89,16 @@
 2. `AG-SCHED` 的 `feasible=true` 但 `validateVenue` 不通过 → 记 `RULES_MISMATCH`，按规则结果为准。
 3. `AG-SCHED` 的 `feasible=false` 但 `validateVenue` 通过 → 记 `RULES_MISMATCH`，仍按规则结果为准。
 4. `AG-PLAN` 返回的 `proposal.toVenueId` 必须等于 `chosenVenueId`，否则 `PROPOSAL_MISMATCH`，丢弃该输出。
-5. 所有 `RULES_MISMATCH` 计数进验收证据：它的值就是「Agent 到底有没有干活」的证明。
+5. 验收记录每阶段 runId、状态及是否降级。只有发生规则不一致时，`RULES_MISMATCH` 才记非零。
 
 ### 3.4 编排器契约（BE-1）
 
 ```
-1 建任务 → 202 {jobId, location}；状态 QUEUED
+1 建任务 → HTTP 202；Location 在响应头，响应体含 jobId、incidentId、basePlanVersionId、status=QUEUED
 2 锁快照（planVersionId + resourceSnapshotId + ruleVersionId）
 3 AG-EVENT     → 降级可继续
 4 AG-IMPACT    → 降级可继续
-5 AG-SCHED     → 失败则确定性扫描；两者都无解才返回 NO_FEASIBLE_SOLUTION
+5 AG-SCHED     → 可提供证据，失败也继续确定性扫描
 6 validateVenue 逐场地复核 → 取 venueId 最小的通过者
 7 无通过者 → NO_FEASIBLE_SOLUTION + 每个场地的 exclusionReason
 8 AG-PLAN      → 降级可继续
@@ -112,18 +108,17 @@
 
 ## 4. HTTP 接口归属与消费方
 
-| 方法路径 | 实现 | 调用方 |
-| --- | --- | --- |
-| `POST /auth/login`、`POST /auth/logout`、`GET /me`、`GET /activities` | BE-1 | FE-2（壳）、FE-1 |
-| `POST /activities/{id}/incidents`、`GET /incidents` | BE-1 | FE-1 |
-| `POST /planning-jobs`、`GET /planning-jobs/{jobId}`、`GET /candidates/{id}` | BE-1 | FE-1 |
-| `POST /approvals` | BE-2 | FE-1 |
-| `GET /published-plan`、`GET /me/notifications` | BE-2 | FE-2 |
-| `GET /me/tasks`、`POST /tasks/{taskId}/feedback` | BE-2 | FE-1 |
-| `POST /check-ins`、`GET /check-ins/summary` | BE-2 | FE-2 |
-| `GET /health`（新增） | BE-1 | 部署与复跑 |
+[接口清单](../contracts/README.md#接口清单与提供方)逐项列出完整路径和提供方。所有路径都带 `/api/v1` 前缀。OpenAPI 的 BE-1、BE-2 标签和 `operationId` 可用于生成类型及核对归属。
 
-**前端不得手写请求/响应类型**，一律从 `openapi.json` 生成；后端改任一字段，同一 PR 内更新 OpenAPI 与 `frontend/mocks/`。
+| 交接 | 实现方与调用方 |
+| --- | --- |
+| 登录、注销、会话与活动读取 | BE-1 提供，FE-2 写客户端和会话壳，FE-1 复用。活动读取内嵌 BE-2 提供的发布投影 |
+| 异常、规划和候选 | BE-1 提供，FE-1 调用 |
+| 审批、本人任务、到岗反馈 | BE-2 提供，FE-1 调用 |
+| 本人通知与签到 | BE-2 提供，FE-2 调用。通知为已提交发布记录的查询投影 |
+| 健康检查 | BE-1 提供，供部署和复跑使用 |
+
+前端由 OpenAPI 生成 HTTP 类型。接口变更在同一个 PR 同步契约、受影响样例和实现。
 
 ## 5. 无歧义的六条硬规则
 
@@ -161,7 +156,7 @@
 **三个不可推迟的检查点**
 
 - **D1 12:00 类型冻结**：`contracts.py` 与 `openapi.json` 当天定稿并打 tag，之后只允许加字段，不允许改名。
-- **D2 18:00 首个 mock 端到端**：FE-1 用五套 fixture 走完「上报→候选→审批」全流程。
+- **D2 18:00 首个 mock 端到端**：FE-1 用四套 fixture 验证指挥台流程，FE-2 用重复签到 fixture 验证门户流程。
 - **D4 18:00 真链路**：主会场故障 → 换场 → 审批发布 → 派单 → 通知 → 签到，一次跑通。
 
 ## 8. 削减（第 1 天就生效）
@@ -192,5 +187,5 @@
 ## 10. 三条协作约束
 
 1. **跨目录例外**：FE-1 / FE-2 写的 Agent 必须落在 `backend/planning/agents/<name>/`，单文件 + fixture，且遵守 `contracts.py` 协议，PR 需 BE-1 review。除这一处，前端不改后端目录。
-2. **BE-2 的模型平台先于业务**：D1 必须先交 adapter + 校验 + 失败分流，因为 BE-1 的编排器要靠它做降级测试。
+2. **BE-2 的首日交接**。先提供 stub 模型运行器和审批读写签名。BE-1 用 stub 联调，适配真实模型无需阻塞审批、签到或编排器。
 3. **谁改契约谁改三处**：OpenAPI、mock fixture、实现，同一 PR；消费方在 PR 里点名确认。

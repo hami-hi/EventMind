@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "EventMind 一周演示版 API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "本周四人团队共用契约。接口文件定义类型、权限、状态和示例，业务细节见 contracts/README.md。"
   },
   "servers": [
@@ -17,16 +17,12 @@
   ],
   "tags": [
     {
-      "name": "B",
-      "description": "认证与核心后端"
+      "name": "BE-1",
+      "description": "平台、事件和规划编排"
     },
     {
-      "name": "C",
-      "description": "事件和规划"
-    },
-    {
-      "name": "D",
-      "description": "现场执行与发布"
+      "name": "BE-2",
+      "description": "审批生效、任务、通知和签到"
     }
   ],
   "paths": {
@@ -34,7 +30,7 @@
       "post": {
         "operationId": "login",
         "tags": [
-          "B"
+          "BE-1"
         ],
         "summary": "用预置账号登录",
         "x-roles": "PUBLIC",
@@ -88,7 +84,7 @@
                         "displayName": "演示现场负责人",
                         "role": "COMMANDER",
                         "activityIds": [
-                          "activity-demo-01"
+                          "act-demo-01"
                         ]
                       }
                     }
@@ -194,7 +190,7 @@
       "post": {
         "operationId": "logout",
         "tags": [
-          "B"
+          "BE-1"
         ],
         "summary": "注销当前会话并使令牌失效",
         "x-roles": [
@@ -346,7 +342,7 @@
       "get": {
         "operationId": "getMe",
         "tags": [
-          "B"
+          "BE-1"
         ],
         "summary": "查询当前身份与活动访问范围",
         "x-roles": [
@@ -382,7 +378,7 @@
                       "displayName": "演示现场负责人",
                       "role": "COMMANDER",
                       "activityIds": [
-                        "activity-demo-01"
+                        "act-demo-01"
                       ]
                     }
                   }
@@ -517,16 +513,16 @@
       "get": {
         "operationId": "listActivities",
         "tags": [
-          "B"
+          "BE-1"
         ],
-        "summary": "列出当前用户可访问的演示活动",
+        "summary": "列出可访问活动及当前已发布计划",
         "x-roles": [
           "VENUE_MANAGER",
           "COMMANDER",
           "STAFF",
           "PARTICIPANT"
         ],
-        "description": "列出当前用户可访问的演示活动",
+        "description": "BE-1 负责路由和授权，调用 BE-2 的已发布计划投影。演示活动均导入 V1。",
         "responses": {
           "200": {
             "description": "成功",
@@ -547,16 +543,54 @@
                   "$ref": "#/components/schemas/ActivityList"
                 },
                 "examples": {
-                  "default": {
+                  "beforeApproval": {
                     "value": {
                       "items": [
                         {
-                          "activityId": "activity-demo-01",
-                          "name": "校园晚会（演示）",
-                          "timeZone": "Asia/Hong_Kong",
-                          "startAt": "2026-01-10T11:00:00Z",
-                          "endAt": "2026-01-10T13:00:00Z",
-                          "expectedAttendees": 800
+                          "activity": {
+                            "activityId": "act-demo-01",
+                            "name": "校园晚会（演示）",
+                            "timeZone": "Asia/Shanghai",
+                            "startAt": "2026-01-10T11:00:00Z",
+                            "endAt": "2026-01-10T13:00:00Z",
+                            "expectedAttendees": 800
+                          },
+                          "publishedPlan": {
+                            "planVersionId": "plan-v1",
+                            "version": 1,
+                            "venue": {
+                              "venueId": "venue-main",
+                              "name": "Main venue"
+                            },
+                            "publishedAt": "2026-01-09T08:00:00Z",
+                            "announcement": "Original venue"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "afterApproval": {
+                    "value": {
+                      "items": [
+                        {
+                          "activity": {
+                            "activityId": "act-demo-01",
+                            "name": "校园晚会（演示）",
+                            "timeZone": "Asia/Shanghai",
+                            "startAt": "2026-01-10T11:00:00Z",
+                            "endAt": "2026-01-10T13:00:00Z",
+                            "expectedAttendees": 800
+                          },
+                          "publishedPlan": {
+                            "planVersionId": "plan-v2",
+                            "version": 2,
+                            "venue": {
+                              "venueId": "venue-b",
+                              "name": "备用场地 B"
+                            },
+                            "publishedAt": "2026-01-10T10:40:00Z",
+                            "announcement": "地点改为备用场地 B，开场时间保持不变"
+                          }
                         }
                       ]
                     }
@@ -688,254 +722,11 @@
         }
       }
     },
-    "/activities/{activityId}/published-plan": {
-      "get": {
-        "operationId": "getPublishedPlan",
-        "tags": [
-          "D"
-        ],
-        "summary": "查询当前已发布计划",
-        "x-roles": [
-          "VENUE_MANAGER",
-          "COMMANDER",
-          "STAFF",
-          "PARTICIPANT"
-        ],
-        "description": "查询当前已发布计划",
-        "parameters": [
-          {
-            "name": "activityId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublishedPlan"
-                },
-                "examples": {
-                  "beforeApproval": {
-                    "value": {
-                      "activity": {
-                        "activityId": "activity-demo-01",
-                        "name": "校园晚会（演示）",
-                        "timeZone": "Asia/Hong_Kong",
-                        "startAt": "2026-01-10T11:00:00Z",
-                        "endAt": "2026-01-10T13:00:00Z",
-                        "expectedAttendees": 800
-                      },
-                      "planVersionId": "plan-v1",
-                      "version": 1,
-                      "venue": {
-                        "venueId": "venue-main",
-                        "name": "Main venue"
-                      },
-                      "publishedAt": "2026-01-09T08:00:00Z",
-                      "announcement": "Original venue"
-                    }
-                  },
-                  "afterApproval": {
-                    "value": {
-                      "activity": {
-                        "activityId": "activity-demo-01",
-                        "name": "校园晚会（演示）",
-                        "timeZone": "Asia/Hong_Kong",
-                        "startAt": "2026-01-10T11:00:00Z",
-                        "endAt": "2026-01-10T13:00:00Z",
-                        "expectedAttendees": 800
-                      },
-                      "planVersionId": "plan-v2",
-                      "version": 2,
-                      "venue": {
-                        "venueId": "venue-b",
-                        "name": "备用场地 B"
-                      },
-                      "publishedAt": "2026-01-10T10:40:00Z",
-                      "announcement": "地点改为备用场地 B，开场时间保持不变"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求不符合接口结构",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "INVALID_REQUEST": {
-                    "value": {
-                      "code": "INVALID_REQUEST",
-                      "message": "请求不符合接口结构",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "请登录",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "UNAUTHENTICATED": {
-                    "value": {
-                      "code": "UNAUTHENTICATED",
-                      "message": "请登录",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "当前角色或活动权限不足",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "FORBIDDEN": {
-                    "value": {
-                      "code": "FORBIDDEN",
-                      "message": "当前角色或活动权限不足",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "对象不存在或与当前活动不匹配",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "NOT_FOUND": {
-                    "value": {
-                      "code": "NOT_FOUND",
-                      "message": "对象不存在或与当前活动不匹配",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "服务暂不可用",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "TEMPORARILY_UNAVAILABLE": {
-                    "value": {
-                      "code": "TEMPORARILY_UNAVAILABLE",
-                      "message": "服务暂不可用",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/activities/{activityId}/incidents": {
       "post": {
         "operationId": "reportVenueIncident",
         "tags": [
-          "C"
+          "BE-1"
         ],
         "summary": "上报当前主会场停用",
         "x-roles": [
@@ -959,9 +750,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{8,128}$"
+              "maxLength": 256,
+              "pattern": "^VENUE_MANAGER:reportVenueIncident:[A-Za-z0-9._-]+:[0-7][0-9A-HJKMNP-TV-Z]{25}$"
             },
-            "example": "demo-request-001"
+            "example": "VENUE_MANAGER:reportVenueIncident:act-demo-01:01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "description": "权限角色:operationId:路径资源 ID:大写 ULID。反馈使用 taskId，其余使用 activityId。"
           }
         ],
         "requestBody": {
@@ -1005,13 +798,15 @@
                   "default": {
                     "value": {
                       "incidentId": "incident-demo-01",
-                      "activityId": "activity-demo-01",
+                      "activityId": "act-demo-01",
                       "type": "VENUE_UNAVAILABLE",
                       "venueId": "venue-main",
                       "description": "主会场停止使用",
                       "occurredAt": "2026-01-10T10:30:00Z",
                       "reportedAt": "2026-01-10T10:31:00Z",
-                      "reportedBy": "user-venue"
+                      "reportedBy": "user-venue",
+                      "riskSeverity": "UNKNOWN",
+                      "riskTags": []
                     }
                   }
                 }
@@ -1203,7 +998,7 @@
       "get": {
         "operationId": "listIncidents",
         "tags": [
-          "C"
+          "BE-1"
         ],
         "summary": "列出该活动异常",
         "x-roles": [
@@ -1248,13 +1043,15 @@
                       "items": [
                         {
                           "incidentId": "incident-demo-01",
-                          "activityId": "activity-demo-01",
+                          "activityId": "act-demo-01",
                           "type": "VENUE_UNAVAILABLE",
                           "venueId": "venue-main",
                           "description": "主会场停止使用",
                           "occurredAt": "2026-01-10T10:30:00Z",
                           "reportedAt": "2026-01-10T10:31:00Z",
-                          "reportedBy": "user-venue"
+                          "reportedBy": "user-venue",
+                          "riskSeverity": "UNKNOWN",
+                          "riskTags": []
                         }
                       ]
                     }
@@ -1420,7 +1217,7 @@
       "post": {
         "operationId": "createPlanningJob",
         "tags": [
-          "C"
+          "BE-1"
         ],
         "summary": "异步受理一次换场规划",
         "x-roles": [
@@ -1444,9 +1241,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{8,128}$"
+              "maxLength": 256,
+              "pattern": "^COMMANDER:createPlanningJob:[A-Za-z0-9._-]+:[0-7][0-9A-HJKMNP-TV-Z]{25}$"
             },
-            "example": "demo-request-001"
+            "example": "COMMANDER:createPlanningJob:act-demo-01:01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "description": "权限角色:operationId:路径资源 ID:大写 ULID。反馈使用 taskId，其余使用 activityId。"
           }
         ],
         "requestBody": {
@@ -1484,7 +1283,7 @@
                 "schema": {
                   "type": "string"
                 },
-                "example": "/api/v1/activities/activity-demo-01/planning-jobs/job-demo-01"
+                "example": "/api/v1/activities/act-demo-01/planning-jobs/job-demo-01"
               }
             },
             "content": {
@@ -1692,7 +1491,7 @@
       "get": {
         "operationId": "getPlanningJob",
         "tags": [
-          "C"
+          "BE-1"
         ],
         "summary": "查询规划任务的当前结果",
         "x-roles": [
@@ -1744,12 +1543,12 @@
                   "success": {
                     "value": {
                       "jobId": "job-demo-01",
-                      "activityId": "activity-demo-01",
+                      "activityId": "act-demo-01",
                       "incidentId": "incident-demo-01",
                       "basePlanVersionId": "plan-v1",
                       "status": "SUCCEEDED",
                       "candidateIds": [
-                        "candidate-demo-01"
+                        "cand-demo-01"
                       ],
                       "excludedVenues": [
                         {
@@ -1763,7 +1562,7 @@
                   "pending": {
                     "value": {
                       "jobId": "job-demo-01",
-                      "activityId": "activity-demo-01",
+                      "activityId": "act-demo-01",
                       "incidentId": "incident-demo-01",
                       "basePlanVersionId": "plan-v1",
                       "status": "RUNNING",
@@ -1774,7 +1573,7 @@
                   "noFeasible": {
                     "value": {
                       "jobId": "job-demo-01",
-                      "activityId": "activity-demo-01",
+                      "activityId": "act-demo-01",
                       "incidentId": "incident-demo-01",
                       "basePlanVersionId": "plan-v1",
                       "status": "NO_FEASIBLE_SOLUTION",
@@ -1796,7 +1595,7 @@
                   "failed": {
                     "value": {
                       "jobId": "job-demo-01",
-                      "activityId": "activity-demo-01",
+                      "activityId": "act-demo-01",
                       "incidentId": "incident-demo-01",
                       "basePlanVersionId": "plan-v1",
                       "status": "FAILED",
@@ -1966,7 +1765,7 @@
       "get": {
         "operationId": "getCandidate",
         "tags": [
-          "C"
+          "BE-1"
         ],
         "summary": "查看待审候选的场地差异及依据",
         "x-roles": [
@@ -2017,8 +1816,8 @@
                 "examples": {
                   "default": {
                     "value": {
-                      "candidateId": "candidate-demo-01",
-                      "activityId": "activity-demo-01",
+                      "candidateId": "cand-demo-01",
+                      "activityId": "act-demo-01",
                       "jobId": "job-demo-01",
                       "basePlanVersionId": "plan-v1",
                       "resourceSnapshotId": "snapshot-demo-02",
@@ -2031,7 +1830,13 @@
                       "endAt": "2026-01-10T13:00:00Z",
                       "expectedAttendees": 800,
                       "venueCapacity": 1000,
-                      "reason": "容量满足且时段无冲突"
+                      "reason": "容量满足且时段无冲突",
+                      "agentRunIds": [
+                        "run-demo-01",
+                        "run-demo-02",
+                        "run-demo-03",
+                        "run-demo-04"
+                      ]
                     }
                   }
                 }
@@ -2195,7 +2000,7 @@
       "post": {
         "operationId": "submitApproval",
         "tags": [
-          "D"
+          "BE-2"
         ],
         "summary": "批准或驳回一个候选",
         "x-roles": [
@@ -2219,9 +2024,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{8,128}$"
+              "maxLength": 256,
+              "pattern": "^COMMANDER:submitApproval:[A-Za-z0-9._-]+:[0-7][0-9A-HJKMNP-TV-Z]{25}$"
             },
-            "example": "demo-request-001"
+            "example": "COMMANDER:submitApproval:act-demo-01:01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "description": "权限角色:operationId:路径资源 ID:大写 ULID。反馈使用 taskId，其余使用 activityId。"
           }
         ],
         "requestBody": {
@@ -2234,7 +2041,7 @@
               "examples": {
                 "default": {
                   "value": {
-                    "candidateId": "candidate-demo-01",
+                    "candidateId": "cand-demo-01",
                     "expectedPlanVersionId": "plan-v1",
                     "decision": "APPROVE"
                   }
@@ -2265,18 +2072,18 @@
                 "examples": {
                   "approved": {
                     "value": {
-                      "approvalId": "approval-demo-01",
-                      "candidateId": "candidate-demo-01",
+                      "approvalId": "appr-demo-01",
+                      "candidateId": "cand-demo-01",
                       "decision": "APPROVE",
                       "decidedAt": "2026-01-10T10:40:00Z",
                       "publishedPlanVersionId": "plan-v2",
-                      "publicationId": "publication-demo-01"
+                      "publicationId": "pub-demo-01"
                     }
                   },
                   "rejected": {
                     "value": {
-                      "approvalId": "approval-demo-02",
-                      "candidateId": "candidate-demo-01",
+                      "approvalId": "appr-demo-02",
+                      "candidateId": "cand-demo-01",
                       "decision": "REJECT",
                       "decidedAt": "2026-01-10T10:40:00Z"
                     }
@@ -2530,7 +2337,7 @@
       "get": {
         "operationId": "listMyTasks",
         "tags": [
-          "D"
+          "BE-2"
         ],
         "summary": "查询本人当前任务",
         "x-roles": [
@@ -2561,8 +2368,8 @@
                     "value": {
                       "items": [
                         {
-                          "taskId": "task-demo-01",
-                          "activityId": "activity-demo-01",
+                          "taskId": "tsk-demo-01",
+                          "activityId": "act-demo-01",
                           "planVersionId": "plan-v2",
                           "venueId": "venue-b",
                           "title": "到备用场地 B 引导入场",
@@ -2703,7 +2510,7 @@
       "post": {
         "operationId": "submitTaskFeedback",
         "tags": [
-          "D"
+          "BE-2"
         ],
         "summary": "反馈本人任务已到岗",
         "x-roles": [
@@ -2737,9 +2544,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{8,128}$"
+              "maxLength": 256,
+              "pattern": "^STAFF:submitTaskFeedback:[A-Za-z0-9._-]+:[0-7][0-9A-HJKMNP-TV-Z]{25}$"
             },
-            "example": "demo-request-001"
+            "example": "STAFF:submitTaskFeedback:tsk-demo-01:01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "description": "权限角色:operationId:路径资源 ID:大写 ULID。反馈使用 taskId，其余使用 activityId。"
           }
         ],
         "requestBody": {
@@ -2783,8 +2592,8 @@
                 "examples": {
                   "updated": {
                     "value": {
-                      "taskId": "task-demo-01",
-                      "activityId": "activity-demo-01",
+                      "taskId": "tsk-demo-01",
+                      "activityId": "act-demo-01",
                       "planVersionId": "plan-v2",
                       "venueId": "venue-b",
                       "title": "到备用场地 B 引导入场",
@@ -2997,7 +2806,7 @@
       "get": {
         "operationId": "listMyNotifications",
         "tags": [
-          "D"
+          "BE-2"
         ],
         "summary": "查询本人可见的站内通知",
         "x-roles": [
@@ -3032,8 +2841,8 @@
                       "items": [
                         {
                           "notificationId": "notification-demo-01",
-                          "activityId": "activity-demo-01",
-                          "publicationId": "publication-demo-01",
+                          "activityId": "act-demo-01",
+                          "publicationId": "pub-demo-01",
                           "planVersionId": "plan-v2",
                           "message": "请前往备用场地 B",
                           "createdAt": "2026-01-10T10:40:00Z"
@@ -3172,7 +2981,7 @@
       "post": {
         "operationId": "checkIn",
         "tags": [
-          "D"
+          "BE-2"
         ],
         "summary": "验证二维码并创建本人签到",
         "x-roles": [
@@ -3230,8 +3039,8 @@
                 "examples": {
                   "duplicate": {
                     "value": {
-                      "checkInId": "check-in-demo-01",
-                      "activityId": "activity-demo-01",
+                      "checkInId": "chk-demo-01",
+                      "activityId": "act-demo-01",
                       "checkedInAt": "2026-01-10T11:00:00Z",
                       "status": "CHECKED_IN",
                       "alreadyCheckedIn": true
@@ -3262,8 +3071,8 @@
                 "examples": {
                   "default": {
                     "value": {
-                      "checkInId": "check-in-demo-01",
-                      "activityId": "activity-demo-01",
+                      "checkInId": "chk-demo-01",
+                      "activityId": "act-demo-01",
                       "checkedInAt": "2026-01-10T11:00:00Z",
                       "status": "CHECKED_IN",
                       "alreadyCheckedIn": false
@@ -3463,32 +3272,19 @@
         }
       }
     },
-    "/activities/{activityId}/check-ins/summary": {
+    "/health": {
       "get": {
-        "operationId": "getCheckInSummary",
+        "operationId": "getHealth",
         "tags": [
-          "D"
+          "BE-1"
         ],
-        "summary": "查询该活动有效签到人数",
-        "x-roles": [
-          "COMMANDER"
-        ],
-        "description": "查询该活动有效签到人数",
-        "parameters": [
-          {
-            "name": "activityId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          }
-        ],
+        "summary": "检查服务及数据存储是否就绪",
+        "description": "可匿名访问。存储查询可用时返回 200，存储暂不可用时返回 503。不披露连接或错误堆栈。",
+        "x-roles": "PUBLIC",
+        "security": [],
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "可用",
             "headers": {
               "X-Request-Id": {
                 "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
@@ -3503,133 +3299,12 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CheckInSummary"
+                  "$ref": "#/components/schemas/Health"
                 },
                 "examples": {
-                  "default": {
+                  "ready": {
                     "value": {
-                      "activityId": "activity-demo-01",
-                      "checkedInCount": 1
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求不符合接口结构",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "INVALID_REQUEST": {
-                    "value": {
-                      "code": "INVALID_REQUEST",
-                      "message": "请求不符合接口结构",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "请登录",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "UNAUTHENTICATED": {
-                    "value": {
-                      "code": "UNAUTHENTICATED",
-                      "message": "请登录",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "当前角色或活动权限不足",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "FORBIDDEN": {
-                    "value": {
-                      "code": "FORBIDDEN",
-                      "message": "当前角色或活动权限不足",
-                      "requestId": "req-demo-error"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "对象不存在或与当前活动不匹配",
-            "headers": {
-              "X-Request-Id": {
-                "description": "服务端为每次 HTTP 响应生成的追踪编号，对应错误体 requestId",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "examples": {
-                  "NOT_FOUND": {
-                    "value": {
-                      "code": "NOT_FOUND",
-                      "message": "对象不存在或与当前活动不匹配",
-                      "requestId": "req-demo-error"
+                      "status": "OK"
                     }
                   }
                 }
@@ -3836,7 +3511,7 @@
           },
           "timeZone": {
             "type": "string",
-            "example": "Asia/Hong_Kong"
+            "example": "Asia/Shanghai"
           },
           "startAt": {
             "type": "string",
@@ -3856,7 +3531,6 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "activity",
           "planVersionId",
           "version",
           "venue",
@@ -3864,9 +3538,6 @@
           "announcement"
         ],
         "properties": {
-          "activity": {
-            "$ref": "#/components/schemas/Activity"
-          },
           "planVersionId": {
             "type": "string",
             "minLength": 1,
@@ -3937,7 +3608,9 @@
           "description",
           "occurredAt",
           "reportedAt",
-          "reportedBy"
+          "reportedBy",
+          "riskSeverity",
+          "riskTags"
         ],
         "properties": {
           "incidentId": {
@@ -3978,6 +3651,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "riskSeverity": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "LOW",
+              "MEDIUM",
+              "HIGH"
+            ]
+          },
+          "riskTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4206,7 +3894,8 @@
           "endAt",
           "expectedAttendees",
           "venueCapacity",
-          "reason"
+          "reason",
+          "agentRunIds"
         ],
         "properties": {
           "candidateId": {
@@ -4282,6 +3971,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "agentRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4585,25 +4280,6 @@
           }
         }
       },
-      "CheckInSummary": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "activityId",
-          "checkedInCount"
-        ],
-        "properties": {
-          "activityId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "checkedInCount": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
       "ActivityList": {
         "type": "object",
         "additionalProperties": false,
@@ -4614,7 +4290,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Activity"
+              "$ref": "#/components/schemas/ActivityWithPlan"
             }
           }
         }
@@ -4661,6 +4337,35 @@
             "items": {
               "$ref": "#/components/schemas/Notification"
             }
+          }
+        }
+      },
+      "ActivityWithPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "activity",
+          "publishedPlan"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/Activity"
+          },
+          "publishedPlan": {
+            "$ref": "#/components/schemas/PublishedPlan"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "OK"
           }
         }
       }

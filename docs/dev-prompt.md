@@ -2,6 +2,15 @@
 
 每位组员把下面代码块复制到自己的编码会话。保留共用约束，按本次任务填写输入。每次只认领一个可验收增量。
 
+| 你是 | 任务卡 | 直接填写的目录与交付 | 联调前先用 |
+| --- | --- | --- | --- |
+| FE-1 | FE1-01、FE1-02 | `frontend/console/`、`frontend/mocks/console/`、`backend/planning/agents/event/`。交指挥台、任务卡、四套指挥台 mock 和 AG-EVENT | 候选、审批和任务样例；API 客户端由 FE-2 提供 |
+| FE-2 | FE2-01、FE2-02 | `frontend/portal/`、`frontend/shared/`、`frontend/mocks/portal/`、`backend/planning/agents/impact/` 及共享 mock 入口。交登录壳、门户、签到、重复签到 mock 和 AG-IMPACT | V1/V2 活动列表、签到首签/重扫样例 |
+| BE-1 | BE1-01、BE1-02 | `backend/core/`、`backend/migrations/`、`deploy/`、`backend/planning/contracts.py`、规划编排与 `backend/planning/agents/schedule/`。交授权、快照、规则、编排、健康检查和 AG-SCHED | 预置活动和四个 Agent stub；发布投影由 BE-2 提供 |
+| BE-2 | BE2-01、BE2-02 | `backend/operations/`、`backend/planning/model/`、`backend/planning/agents/plan/`。交审批与版本写入、派单反馈、通知投影、签到、stub 模型运行器和 AG-PLAN | 固定候选与 BE-1 的权限、快照和规则 stub |
+
+每个任务仅授权对应目录中与任务卡相关的路径。验收主责以 [W-01 至 W-06](backlog-and-acceptance.md#本周验收门槛) 为准；四人均提交自己模块的操作及验证证据。
+
 ```text
 你协助我开发 EventMind 校园活动策划与指挥系统。按以下任务边界执行。
 
@@ -23,7 +32,7 @@
 3. 简要说明本次会改哪些路径、依赖什么、要验证什么，然后完成当前明确授权的工作。遇到选型或跨团队阻塞，指出阻塞和对应负责人，先推进不受影响的部分。第五天前以能复跑主线为目标。完整产品的后续项留在需求跟踪中。
 
 【目录职责】
-4. FE-1 负责 frontend/console/；FE-2 负责 frontend/portal/；BE-1 负责 backend/core/、backend/planning/ 并协调 backend/migrations/、deploy/、tests/e2e/；BE-2 负责 backend/operations/ 与 backend/planning/model/。按上面填写的本次路径收敛改动。各模块的迁移由该模块提出，统一与 BE-1 对齐。
+4. FE-1 负责 frontend/console/；FE-2 负责 frontend/portal/、frontend/shared/ 和 mock 入口；BE-1 负责 backend/core/、backend/planning/ 并协调 backend/migrations/、deploy/、tests/e2e/；BE-2 负责 backend/operations/ 与 backend/planning/model/。按上面填写的本次路径收敛改动。各模块的迁移由该模块提出，统一与 BE-1 对齐。
 5. 唯一的跨目录例外：FE-1 的 AG-EVENT 与 FE-2 的 AG-IMPACT 实现放在 backend/planning/agents/<name>/，单文件加 fixture，遵守 backend/planning/contracts.py 的协议，由 BE-1 评审。除此之外前端不改后端目录。
 6. contracts/、backend/planning/contracts.py、应用公共入口、依赖清单、共享配置、数据库迁移和跨模块改动，先核对是否已授权。需要新增改动时，在 Issue 或 PR 说明改动目的、影响的调用方、兼容与验证方案，由相应组员确认。对未确认的框架、供应方、枚举和数据库结构，保留待确认项。
 
@@ -35,9 +44,9 @@
 
 【按任务检查适用的业务规则】
 11. 授权由服务端执行，校验角色和活动、资源、本人记录范围。读写都检查对象实际归属。给出可追踪的错误和 requestId。前端按权限结果展示入口和错误反馈。
-12. 规划异步执行，协调器记录事件、基线计划、资源及规则版本，并验证结构化模型输出。Agent 输出待审候选、差异、影响和解释。区分无解、模型超时、输出非法与模型依赖故障。
+12. 规划异步执行，协调器记录事件、基线计划、资源及规则版本，并验证结构化模型输出。编排器写入待审候选，Agent 提供标签、差异、影响与解释。区分无解、模型超时、输出非法与模型依赖故障。
 13. Agent 只产出证据，不产出决策：候选与场地选择只由 BE-1 的确定性校验决定。Agent 结论与规则不一致时记 RULES_MISMATCH，并以规则结果为准，不得让模型改变选路。
-14. 人工审批时用最新计划、占用和规则复核。驳回、过期和违规路径保留当前有效版本。批准、计划生效和发布记录由 BE-2 主持、BE-1 在同一事务内复核写入。通知在提交成功后按受影响对象生成并支持失败重试。
+14. 人工审批时用最新计划、占用和规则复核。驳回、过期和违规路径保留当前有效版本。BE-2 主持并写入审批、计划生效和发布记录，在同一事务中复用 BE-1 的读取和规则能力。通知从提交后的发布记录及接收人快照派生。
 15. 处理同一动作重试、并发更新和版本冲突。任务反馈关联派单及生效方案。签到检查身份、资格、二维码及窗口，以活动和参与者持久化去重，合法重扫返回原结果。签到和已发布信息在模型故障期间继续可用。
 
 【验证与提交】
