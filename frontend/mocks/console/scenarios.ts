@@ -25,6 +25,7 @@ export type Scenario = keyof typeof scenarios;
 export const mockUsers = {
   'demo-commander': { userId: 'user-commander', displayName: '演示指挥负责人', role: 'COMMANDER' },
   'demo-venue-manager': { userId: 'user-venue', displayName: '演示场地管理员', role: 'VENUE_MANAGER' },
+  'demo-staff': { userId: 'user-staff', displayName: '演示工作人员', role: 'STAFF' },
 } as const satisfies Record<string, Omit<Schema['SessionUser'], 'activityIds'>>;
 
 export function createConsoleMock(scenario: Scenario): typeof fetch {
@@ -35,6 +36,7 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
   const incidents = sample<Schema['IncidentList']>('/activities/{activityId}/incidents', 'get', 200);
   const jobs = new Map<string, { job: Schema['Job']; fetched: number }>();
   const candidates = new Map<string, Schema['Candidate']>();
+  const tasks: Schema['Task'][] = [];
   const sessions = new Map<string, Schema['SessionUser']>();
   const written = new Map<string, { body: string; send: () => Response }>();
 
@@ -61,6 +63,7 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
     if (path === '/me') return ok(user);
     if (path === '/auth/logout') { sessions.delete(token); return new Response(null, { status: 204 }); }
     if (path === '/activities') return ok(activities);
+    if (path === '/me/tasks' && request.method === 'GET') return user.role === 'STAFF' ? ok({ items: tasks }) : forbidden();
 
     const prefix = `/activities/${activityId}/`;
     if (!path.startsWith(prefix)) return error(404, 'NOT_FOUND', '对象不存在');
@@ -118,7 +121,7 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
         job.candidateIds = [candidate.candidateId];
       }
       incident.riskSeverity = 'HIGH';
-      incident.riskTags = ['场地停用'];
+      incident.riskTags = ['场地停用', '当前会场受影响'];
       jobs.set(job.jobId, { job, fetched: 0 });
       const accepted = { jobId: job.jobId, incidentId, basePlanVersionId: job.basePlanVersionId, status: 'QUEUED' } satisfies Schema['JobAccepted'];
       return remember(202, accepted, { Location: `/api/v1/${prefix.slice(1)}planning-jobs/${job.jobId}` });
@@ -138,8 +141,22 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
       approval.approvalId = `appr-mock-${jobNumber(candidate.jobId)}`;
       if (approved) {
         activity.publishedPlan = sample<Schema['ActivityList']>('/activities', 'get', 200, 'afterApproval').items[0]!.publishedPlan;
+        const fixture = sample<Schema['TaskList']>('/me/tasks', 'get', 200).items[0]!;
+        tasks.push({ ...fixture, taskId: `tsk-mock-${tasks.length + 1}`, planVersionId: activity.publishedPlan.planVersionId });
       }
       return remember(201, approval);
+    }
+    const taskRoute = /^tasks\/([^/]+)\/feedback$/.exec(route);
+    if (post && taskRoute) {
+      if (user.role !== 'STAFF') return forbidden();
+      const task = tasks.find((entry) => entry.taskId === taskRoute[1]);
+      if (!task) return error(404, 'NOT_FOUND', '任务不存在');
+      const payload = JSON.parse(body) as Schema['FeedbackInput'];
+      if (task.version !== payload.expectedVersion) return error(409, 'TASK_VERSION_CONFLICT', '任务版本已更新');
+      if (task.status !== 'ASSIGNED' || payload.status !== 'ARRIVED') return error(409, 'INVALID_TASK_TRANSITION', '无效的任务状态变化');
+      task.status = 'ARRIVED';
+      task.version++;
+      return remember(200, task);
     }
     return error(404, 'NOT_FOUND', '对象不存在');
   };

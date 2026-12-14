@@ -5,6 +5,7 @@ import { createConsoleMock, mockUsers, scenarios, type Scenario } from '../../mo
 import { ApiError, consoleClient, requireData, WriteKeys, type ConsoleClient, type Schema } from './api';
 import { Incidents } from './incidents';
 import { Planning } from './planning';
+import { Tasks } from './tasks';
 import { Brand, Empty, Failure, roles, Summary } from './ui';
 import './styles.css';
 
@@ -145,7 +146,9 @@ function Dashboard({ client, user, keys }: { client: ConsoleClient; user: Schema
       </div>
     </div>
     {error != null && <Failure error={error} />}
-    {item ? <><Summary item={item} /><Workspace key={item.activity.activityId} item={item} client={client} user={user} keys={keys} refreshActivities={load} /></> :
+    {item ? <><Summary item={item} />{user.role === 'STAFF'
+      ? <Tasks key={item.activity.activityId} item={item} client={client} user={user} keys={keys} />
+      : <Workspace key={item.activity.activityId} item={item} client={client} user={user} keys={keys} refreshActivities={load} />}</> :
       error == null && <section className="panel"><Empty>{loading ? '正在读取授权活动…' : '当前账号没有可访问的活动。'}</Empty></section>}
   </>;
 }

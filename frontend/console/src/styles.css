@@ -101,6 +101,7 @@ button.incident[aria-pressed="true"] { background: #edf7f2; border-color: #b5d6c
 .risk-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .risk-tags span { color: #48645c; font-size: 11px; background: #e2eee9; padding: 2px 5px; border-radius: 4px; }
 .planning-body, .stack { display: grid; gap: 12px; justify-items: stretch; }
+.task-list { display: grid; gap: 12px; }
 .planning-body > .failure { margin-bottom: 0; }
 .selection { color: #283f3a; font-size: 13px; overflow-wrap: anywhere; }
 .selection > span { color: var(--muted); margin-right: 6px; }
