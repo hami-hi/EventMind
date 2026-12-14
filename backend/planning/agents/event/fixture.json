@@ -1,0 +1,54 @@
+[
+  {
+    "name": "主会场停用",
+    "payload": {
+      "incident": {
+        "incident_id": "incident-demo-01",
+        "venue_id": "venue-main",
+        "description": "主会场停止使用",
+        "occurred_at": "2026-01-10T10:30:00Z"
+      },
+      "plan": {
+        "activity_id": "act-demo-01",
+        "plan_version_id": "plan-v1",
+        "venue_id": "venue-main",
+        "start_at": "2026-01-10T11:00:00Z",
+        "end_at": "2026-01-10T13:00:00Z",
+        "expected_attendees": 800
+      }
+    },
+    "context": {"job_id": "job-demo-01", "model_output": null},
+    "expected": {
+      "severity": "HIGH",
+      "risk_tags": ["场地停用", "当前会场受影响"],
+      "facts": {"venue_name": "venue-main", "affected_sessions": [], "crowd_estimate": 800},
+      "confidence": 1.0
+    }
+  },
+  {
+    "name": "原故障会场已不属于当前计划，忽略不可靠的模型输出",
+    "payload": {
+      "incident": {
+        "incident_id": "incident-demo-01",
+        "venue_id": "venue-main",
+        "description": "主会场停止使用",
+        "occurred_at": "2026-01-10T10:30:00Z"
+      },
+      "plan": {
+        "activity_id": "act-demo-01",
+        "plan_version_id": "plan-v2",
+        "venue_id": "venue-b",
+        "start_at": "2026-01-10T11:00:00Z",
+        "end_at": "2026-01-10T13:00:00Z",
+        "expected_attendees": 800
+      }
+    },
+    "context": {"job_id": "job-demo-02", "model_output": {"severity": "HIGH", "venue_name": "其他场地"}},
+    "expected": {
+      "severity": "UNKNOWN",
+      "risk_tags": [],
+      "facts": {"venue_name": "venue-main", "affected_sessions": [], "crowd_estimate": 0},
+      "confidence": 0.0
+    }
+  }
+]
