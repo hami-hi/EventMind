@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from .db import Activity, Record, Reservation, Venue, digest, now, uid
+from .db import Activity, Audit, Candidate, IncidentRow, PlanningJob, Reservation, Venue, digest, now, uid
 
 
 class Problem(Exception):
@@ -18,25 +18,28 @@ def require_access(actor, roles, activity_id, venue_id=None):
 
 
 def record(tx, kind, activity_id, key):
-    row = tx.get(Record, key)
-    if not row or row.kind != kind or row.activity_id != activity_id:
+    model = {"incident": IncidentRow, "job": PlanningJob, "candidate": Candidate}[kind]
+    row = tx.get(model, key, with_for_update=tx.info["write"])
+    if not row or row.activity_id != activity_id:
         raise Problem(404, "NOT_FOUND", "当前活动下找不到该记录")
     return row
 
 
 def audit(tx, activity_id, actor_id, action, target, request_id):
-    tx.add(Record(id=uid("audit"), kind="audit", activity_id=activity_id,
+    tx.add(Audit(id=uid("audit"), activity_id=activity_id,
                   data=dict(actor_id=actor_id, action=action, target=target,
                             request_id=request_id, created_at=now())))
 
 
 def read_planning_snapshot(tx, activity_id):
-    item = tx.get(Activity, activity_id)
+    item = tx.get(Activity, activity_id, with_for_update=tx.info["write"])
     if not item:
         raise Problem(404, "NOT_FOUND", "活动不存在")
-    venues = list(tx.scalars(select(Venue).order_by(Venue.id)))
-    reservations = tx.scalars(select(Reservation).where(Reservation.activity_id != activity_id)
+    venue_query = select(Venue).order_by(Venue.id)
+    venues = list(tx.scalars(venue_query.with_for_update() if tx.info["write"] else venue_query))
+    query = (select(Reservation).where(Reservation.activity_id != activity_id)
                               .order_by(Reservation.activity_id, Reservation.venue_id, Reservation.start_at))
+    reservations = tx.scalars(query.with_for_update() if tx.info["write"] else query)
     info = item.info
     snapshot = dict(
         plan=dict(activity_id=activity_id, plan_version_id=item.published["plan_version_id"],

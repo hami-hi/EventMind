@@ -5,7 +5,7 @@ from threading import Event, Thread
 
 from sqlalchemy import select
 
-from backend.core.db import Record, now, transaction, uid
+from backend.core.db import Candidate, IncidentRow, PlanningJob, StageRun, now, transaction, uid
 from backend.core.services import read_planning_snapshot, validate_venue
 from .agents.schedule.run import run as schedule
 
@@ -100,29 +100,29 @@ def calculate(snapshot, incident, job_id, agents):
 
 def process(engine, job_id, agents):
     with transaction(engine, True) as tx:
-        row = tx.get(Record, job_id)
+        row = tx.get(PlanningJob, job_id, with_for_update=True)
         if row.data["status"] not in ("QUEUED", "RUNNING"):
             return
         row.data = {**row.data, "status": "RUNNING"}
         snapshot, aid = row.snapshot, row.activity_id
         incident_id = row.data["incident_id"]
-        incident = tx.get(Record, incident_id).data
+        incident = tx.get(IncidentRow, incident_id).data
 
     event, stages, excluded, candidate = calculate(snapshot, incident, job_id, agents)
     with transaction(engine, True) as tx:
-        job = tx.get(Record, job_id)
+        job = tx.get(PlanningJob, job_id, with_for_update=True)
         if job.data["status"] != "RUNNING":
             return
         for stage in stages:
-            tx.add(Record(id=stage["run_id"], activity_id=aid, kind="stage", data=stage))
+            tx.add(StageRun(activity_id=aid, data=stage))
         if snapshot != read_planning_snapshot(tx, aid):
             job.data = {**job.data, "status": "FAILED", "failure_code": "STALE_BASELINE"}
             return
-        row = tx.get(Record, incident_id)
+        row = tx.get(IncidentRow, incident_id)
         row.data = dict(incident, risk_severity=event["severity"], risk_tags=event["risk_tags"])
         result = dict(job.data, excluded_venues=excluded, status="NO_FEASIBLE_SOLUTION")
         if candidate:
-            tx.add(Record(id=candidate["candidate_id"], activity_id=aid, kind="candidate", data=candidate))
+            tx.add(Candidate(data=candidate))
             result.update(status="SUCCEEDED", candidate_ids=[candidate["candidate_id"]])
         job.data = result
 
@@ -142,8 +142,8 @@ class Worker:
             self.wake.clear()
             try:
                 with transaction(self.engine) as tx:
-                    jobs = list(tx.scalars(select(Record.id).where(
-                        Record.kind == "job", Record.data["status"].as_string().in_(["QUEUED", "RUNNING"]))))
+                    jobs = list(tx.scalars(select(PlanningJob.id).where(
+                        PlanningJob.status.in_(["QUEUED", "RUNNING"]))))
                 for key in jobs:
                     if self.stopping.is_set():
                         break
@@ -152,7 +152,7 @@ class Worker:
                     except Exception:
                         log.exception("Planning failed for %s", key)
                         with transaction(self.engine, True) as tx:
-                            job = tx.get(Record, key)
+                            job = tx.get(PlanningJob, key, with_for_update=True)
                             job.data = dict(job.data, status="FAILED", failure_code="PLANNING_FAILED")
             except Exception:
                 log.exception("Unable to read planning queue")

@@ -4,7 +4,7 @@ BE-1 负责认证授权、活动资源、排程与确定性规则、幂等与请
 
 ## 本地启动
 
-从仓库根目录执行，使用 Python 3.11。首次运行输入仅用于本机演示的密码。所有预置账号共用该密码。数据库默认在用户目录的 `.eventmind/demo.sqlite3`，重启保留状态。设置 `EVENTMIND_DB` 为新的数据库路径可独立复跑。
+使用 Python 3.11 和 MySQL 8.0.17+。先按 [数据库初始化](../migrations/README.md) 建库、执行 001 建表脚本并设置连接参数。以下命令在仓库根目录执行。首次启动使用演示密码初始化五个账号，重启保留存量数据。账号仅供本机演示。
 
 ```powershell
 python -m venv .venv
@@ -25,7 +25,7 @@ python -m venv .venv
 
 ## 后端交接
 
-- BE-2 在自己的路由内使用 `with transaction(request.app.state.engine, True) as tx`，传同一 SQLAlchemy Session 给所有读写方法。SQLite 单进程先获取写锁再校验版本。审批成功时 BE-2 更新 `Activity.published` 整个 JSON、占用和发布记录。当前活动列表读取该投影。
+- BE-2 在自己的路由内使用 `with transaction(request.app.state.engine, True) as tx`，传同一 SQLAlchemy Session 给所有读写方法。MySQL InnoDB 使用行锁保护版本、候选和资源读取。审批成功时 BE-2 更新 `Activity.published` 整个 JSON、占用和发布记录。当前活动列表读取该投影。
 - `api.authenticate(tx, request)` 返回用户和会话。`services.require_access(actor, roles, activity_id, venue_id=None)` 验证范围。审批时依次调用 `get_candidate_for_decision(tx, activity_id, candidate_id)`、`read_planning_snapshot(tx, activity_id)`、`validate_venue(snapshot, proposal)`、`record_candidate_decision(tx, activity_id, candidate_id, "PENDING_REVIEW", decision)`。BE-2 校验预期版本并负责生效和事务回滚。Python 数据键用 snake_case，HTTP 通过 `wire` 转为 camelCase。
 - BE-1 的资源调度入口位于 `backend/planning/agents/schedule/run.py`。启动时自动加载同级 event、impact、plan 子目录中的 `run.py`。默认以 `model_output=None` 调用，缺少模块时记录 DEGRADED。BE-2 模型运行器接入前使用模板解释。运行一个 Uvicorn worker，重启恢复未完成的任务。
 - 从仓库根目录运行 `.venv\Scripts\python -m pytest backend/core -q`，测试使用隔离数据库。

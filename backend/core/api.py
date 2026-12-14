@@ -1,11 +1,9 @@
 import hmac
-import os
 import re
 import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.planning.worker import Worker, available_agents
-from .db import (Activity, Record, Replay, Token, User, Venue, database, digest, initialize,
+from .db import (Activity, IncidentRow, PlanningJob, Replay, Token, User, Venue, database, digest, initialize,
                  now, password_digest, transaction, uid)
 from .services import Problem, audit, read_planning_snapshot, record, require_access
 
@@ -65,7 +63,10 @@ def authenticate(tx, request):
     session = tx.get(Token, digest(token)) if scheme.lower() == "bearer" and token else None
     if not session or session.expires <= time.time():
         raise Problem(401, "UNAUTHENTICATED", "请重新登录")
-    return tx.get(User, session.user_id), session
+    user = tx.get(User, session.user_id, with_for_update=tx.info["write"])
+    if not user:
+        raise Problem(401, "UNAUTHENTICATED", "账号不存在")
+    return user, session
 
 
 def once(tx, request, actor, operation, resource, body, perform):
@@ -74,7 +75,7 @@ def once(tx, request, actor, operation, resource, body, perform):
     if len(key) > 256 or not re.fullmatch(re.escape(prefix) + "[0-7][0-9A-HJKMNP-TV-Z]{25}", key):
         raise Problem(400, "INVALID_REQUEST", "幂等键格式或作用域无效")
     scope = digest([actor.id, request.url.path, key])
-    previous = tx.get(Replay, scope)
+    previous = tx.get(Replay, scope, with_for_update=True)
     if previous:
         if previous.body != body:
             raise Problem(409, "IDEMPOTENCY_CONFLICT", "同一请求键的内容已变化")
@@ -141,9 +142,9 @@ def report(activity_id: str, body: Incident, request: Request):
         data = body.model_dump(mode="json")
 
         def create():
-            venue_id = tx.get(Activity, activity_id).published["venue"]["venue_id"]
+            venue_id = tx.get(Activity, activity_id, with_for_update=True).published["venue"]["venue_id"]
             require_access(actor, ["VENUE_MANAGER"], activity_id, venue_id)
-            venue = tx.get(Venue, venue_id)
+            venue = tx.get(Venue, venue_id, with_for_update=True)
             if venue.available:
                 venue.available = False
                 venue.version += 1
@@ -152,7 +153,7 @@ def report(activity_id: str, body: Incident, request: Request):
                         venue_id=venue_id, description=body.description, reported_by=actor.id,
                         occurred_at=body.occurred_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
                         reported_at=now(), risk_severity="UNKNOWN", risk_tags=[])
-            tx.add(Record(id=key, kind="incident", activity_id=activity_id, data=item))
+            tx.add(IncidentRow(data=item))
             audit(tx, activity_id, actor.id, "reportVenueIncident", key, request.state.trace)
             return item
 
@@ -164,8 +165,8 @@ def incidents(activity_id: str, request: Request):
     with transaction(request.app.state.engine) as tx:
         actor, _ = authenticate(tx, request)
         require_access(actor, ["VENUE_MANAGER", "COMMANDER"], activity_id)
-        query = select(Record).where(Record.activity_id == activity_id, Record.kind == "incident")
-        rows = tx.scalars(query.order_by(Record.data["reported_at"].as_string().desc(), Record.id))
+        query = select(IncidentRow).where(IncidentRow.activity_id == activity_id)
+        rows = tx.scalars(query.order_by(IncidentRow.reported_at.desc(), IncidentRow.id))
         return wire(dict(items=[r.data for r in rows if actor.role == "COMMANDER"
                                 or r.data["venue_id"] in actor.venues]))
 
@@ -183,7 +184,7 @@ def enqueue(activity_id: str, body: Job, request: Request):
             accepted = dict(job_id=key, incident_id=body.incident_id, status="QUEUED",
                             base_plan_version_id=snapshot["plan"]["plan_version_id"])
             data = dict(accepted, activity_id=activity_id, candidate_ids=[], excluded_venues=[])
-            tx.add(Record(id=key, activity_id=activity_id, kind="job", data=data, snapshot=snapshot))
+            tx.add(PlanningJob(data=data, snapshot=snapshot))
             audit(tx, activity_id, actor.id, "createPlanningJob", key, request.state.trace)
             return accepted
 
@@ -212,7 +213,7 @@ def candidate(activity_id: str, candidate_id: str, request: Request):
 def create_app(path=None, agents=None):
     @asynccontextmanager
     async def lifespan(app):
-        engine = database(path or os.getenv("EVENTMIND_DB", str(Path.home() / ".eventmind/demo.sqlite3")))
+        engine = database(path)
         initialize(engine)
         app.state.engine = engine
         worker = Worker(engine, available_agents() if agents is None else agents)
