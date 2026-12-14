@@ -27,5 +27,5 @@ python -m venv .venv
 
 - BE-2 在自己的路由内使用 `with transaction(request.app.state.engine, True) as tx`，传同一 SQLAlchemy Session 给所有读写方法。MySQL InnoDB 使用行锁保护版本、候选和资源读取。审批成功时 BE-2 更新 `Activity.published` 整个 JSON、占用和发布记录。当前活动列表读取该投影。
 - `api.authenticate(tx, request)` 返回用户和会话。`services.require_access(actor, roles, activity_id, venue_id=None)` 验证范围。审批时依次调用 `get_candidate_for_decision(tx, activity_id, candidate_id)`、`read_planning_snapshot(tx, activity_id)`、`validate_venue(snapshot, proposal)`、`record_candidate_decision(tx, activity_id, candidate_id, "PENDING_REVIEW", decision)`。BE-2 校验预期版本并负责生效和事务回滚。Python 数据键用 snake_case，HTTP 通过 `wire` 转为 camelCase。
-- BE-1 的资源调度入口位于 `backend/planning/agents/schedule/run.py`。启动时自动加载同级 event、impact、plan 子目录中的 `run.py`。默认以 `model_output=None` 调用，缺少模块时记录 DEGRADED。BE-2 模型运行器接入前使用模板解释。运行一个 Uvicorn worker，重启恢复未完成的任务。
+- BE-1 的资源调度入口位于 `backend/planning/agents/schedule/run.py`。启动时自动加载同级 event、impact、plan 子目录中的 `run.py`。默认模型替身为 plan 提供解释，缺少模块时记录 DEGRADED。运行一个 Uvicorn worker，重启恢复未完成的任务。参见[现场执行与课堂演示](../operations/README.md)。
 - 从仓库根目录运行 `.venv\Scripts\python -m pytest backend/core -q`，测试使用隔离数据库。

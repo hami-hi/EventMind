@@ -1,5 +1,4 @@
 import hmac
-import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -8,21 +7,19 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
-from pydantic.alias_generators import to_camel
+from pydantic import AwareDatetime, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.planning.worker import Worker, available_agents
-from .db import (Activity, IncidentRow, PlanningJob, Replay, Token, User, Venue, database, digest, initialize,
+from backend.planning.model.deepseek import DeepSeek
+from backend.operations.api import router as operations
+from .db import (Activity, IncidentRow, PlanningJob, Token, User, Venue, database, digest, initialize,
                  now, password_digest, transaction, uid)
+from .request_helpers import Body, authenticate, once, wire
 from .services import Problem, audit, read_planning_snapshot, record, require_access
 
 router = APIRouter(prefix="/api/v1")
-
-
-class Body(BaseModel):
-    model_config = ConfigDict(extra="forbid", alias_generator=to_camel)
 
 
 class Login(Body):
@@ -46,43 +43,8 @@ class Job(Body):
     incident_id: str = Field(min_length=1, max_length=128)
 
 
-def wire(value):
-    if isinstance(value, dict):
-        return {to_camel(k): wire(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [wire(v) for v in value]
-    return value
-
-
 def profile(user):
     return dict(user_id=user.id, display_name=user.id, role=user.role, activity_ids=user.activities)
-
-
-def authenticate(tx, request):
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    session = tx.get(Token, digest(token)) if scheme.lower() == "bearer" and token else None
-    if not session or session.expires <= time.time():
-        raise Problem(401, "UNAUTHENTICATED", "请重新登录")
-    user = tx.get(User, session.user_id, with_for_update=tx.info["write"])
-    if not user:
-        raise Problem(401, "UNAUTHENTICATED", "账号不存在")
-    return user, session
-
-
-def once(tx, request, actor, operation, resource, body, perform):
-    key = request.headers.get("idempotency-key", "")
-    prefix = f"{actor.role}:{operation}:{resource}:"
-    if len(key) > 256 or not re.fullmatch(re.escape(prefix) + "[0-7][0-9A-HJKMNP-TV-Z]{25}", key):
-        raise Problem(400, "INVALID_REQUEST", "幂等键格式或作用域无效")
-    scope = digest([actor.id, request.url.path, key])
-    previous = tx.get(Replay, scope, with_for_update=True)
-    if previous:
-        if previous.body != body:
-            raise Problem(409, "IDEMPOTENCY_CONFLICT", "同一请求键的内容已变化")
-        return previous.result
-    result = perform()
-    tx.add(Replay(key=scope, body=body, result=result))
-    return result
 
 
 @router.get("/health")
@@ -210,13 +172,13 @@ def candidate(activity_id: str, candidate_id: str, request: Request):
     return detail(request, activity_id, "candidate", candidate_id)
 
 
-def create_app(path=None, agents=None):
+def create_app(path=None, agents=None, clock=now, provider=None, demo_password=None):
     @asynccontextmanager
     async def lifespan(app):
         engine = database(path)
-        initialize(engine)
+        initialize(engine, demo_password)
         app.state.engine = engine
-        worker = Worker(engine, available_agents() if agents is None else agents)
+        worker = Worker(engine, available_agents() if agents is None else agents, provider)
         app.state.worker = worker
         worker.thread.start()
         try:
@@ -225,11 +187,16 @@ def create_app(path=None, agents=None):
             worker.close()
             engine.dispose()
 
-    app = FastAPI(title="EventMind BE-1", lifespan=lifespan)
+    app = FastAPI(title="EventMind", lifespan=lifespan)
+    app.state.clock = clock
     app.include_router(router)
+    app.include_router(operations)
 
-    def error(request, status, code, message):
-        return JSONResponse(dict(code=code, message=message, requestId=request.state.trace), status)
+    def error(request, status, code, message, details=None):
+        body = dict(code=code, message=message, requestId=request.state.trace)
+        if details:
+            body["details"] = wire(details)
+        return JSONResponse(body, status)
 
     @app.middleware("http")
     async def trace(request, call_next):
@@ -240,7 +207,7 @@ def create_app(path=None, agents=None):
 
     @app.exception_handler(Problem)
     async def problem(request, exc):
-        return error(request, exc.status, exc.code, exc.message)
+        return error(request, exc.status, exc.code, exc.message, exc.details)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
@@ -253,4 +220,4 @@ def create_app(path=None, agents=None):
     return app
 
 
-app = create_app()
+app = create_app(provider=DeepSeek.from_env())

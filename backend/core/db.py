@@ -211,13 +211,13 @@ def transaction(engine, write=False):
             yield tx
 
 
-def initialize(engine):
+def initialize(engine, demo_password=None):
     if engine.dialect.name == "sqlite":
         Base.metadata.create_all(engine)
     with transaction(engine, True) as tx:
         if tx.scalar(select(User.id).limit(1)):
             return
-        password = os.environ.get("EVENTMIND_DEMO_PASSWORD")
+        password = demo_password or os.environ.get("EVENTMIND_DEMO_PASSWORD")
         if not password:
             raise RuntimeError("First launch requires EVENTMIND_DEMO_PASSWORD")
         aid = "act-demo-01"

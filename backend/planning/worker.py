@@ -8,6 +8,7 @@ from sqlalchemy import select
 from backend.core.db import Candidate, IncidentRow, PlanningJob, StageRun, now, transaction, uid
 from backend.core.services import read_planning_snapshot, validate_venue
 from .agents.schedule.run import run as schedule
+from .model.runner import invoke
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ def available_agents():
     return agents
 
 
-def calculate(snapshot, incident, job_id, agents):
+def calculate(snapshot, incident, job_id, agents, provider=None):
     plan = snapshot["plan"]
     stages = []
 
@@ -36,10 +37,13 @@ def calculate(snapshot, incident, job_id, agents):
         output = fallback
         if name in agents:
             try:
-                value = agents[name](deepcopy(payload), dict(job_id=job_id, model_output=None))
+                model_output, record = invoke(stage_id, payload, job_id, result["run_id"], provider)
+                result["model_run"] = record
+                value = agents[name](deepcopy(payload), dict(job_id=job_id, model_output=model_output))
                 if accepts(value):
                     output = value
-                    result.update(status="OK", error_code=None)
+                    result.update(status="DEGRADED" if record["error_code"] else "OK",
+                                  error_code=record["error_code"])
                 else:
                     result["error_code"] = "RULES_MISMATCH"
             except TimeoutError:
@@ -98,7 +102,7 @@ def calculate(snapshot, incident, job_id, agents):
     return event, stages, excluded, candidate
 
 
-def process(engine, job_id, agents):
+def process(engine, job_id, agents, provider=None):
     with transaction(engine, True) as tx:
         row = tx.get(PlanningJob, job_id, with_for_update=True)
         if row.data["status"] not in ("QUEUED", "RUNNING"):
@@ -108,7 +112,7 @@ def process(engine, job_id, agents):
         incident_id = row.data["incident_id"]
         incident = tx.get(IncidentRow, incident_id).data
 
-    event, stages, excluded, candidate = calculate(snapshot, incident, job_id, agents)
+    event, stages, excluded, candidate = calculate(snapshot, incident, job_id, agents, provider)
     with transaction(engine, True) as tx:
         job = tx.get(PlanningJob, job_id, with_for_update=True)
         if job.data["status"] != "RUNNING":
@@ -130,8 +134,9 @@ def process(engine, job_id, agents):
 class Worker:
     """One local worker. Resume unfinished durable jobs on application startup."""
 
-    def __init__(self, engine, agents):
+    def __init__(self, engine, agents, provider=None):
         self.engine = engine
+        self.provider = provider
         self.agents = agents
         self.wake = Event()
         self.stopping = Event()
@@ -148,7 +153,7 @@ class Worker:
                     if self.stopping.is_set():
                         break
                     try:
-                        process(self.engine, key, self.agents)
+                        process(self.engine, key, self.agents, self.provider)
                     except Exception:
                         log.exception("Planning failed for %s", key)
                         with transaction(self.engine, True) as tx:
