@@ -1,0 +1,3 @@
+# 可公开的模式默认值。个人覆盖项使用 .env.*.local。
+!.env.development
+!.env.mock

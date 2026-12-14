@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 240" fill="none">
+ <defs>
+  <linearGradient id="glow" x2="0" y2="1"><stop stop-color="#ffd99b"/><stop offset="1" stop-color="#ff895e"/></linearGradient>
+  <pattern id="windows" width="17" height="22" patternUnits="userSpaceOnUse"><rect width="7" height="14" rx="3.5" fill="#ffc184"/></pattern>
+  <path id="star" d="M0-7Q0 0 6 0Q0 0 0 7Q0 0-6 0Q0 0 0-7" fill="#fff2bc"/>
+ </defs>
+ <circle cx="282" cy="138" r="86" fill="url(#glow)"/>
+ <path d="M42 235 163 21l-26 214m184 0L419 4v231" fill="#8ee9ce" opacity=".13"/>
+ <path d="M0 240Q192 81 420 190V240" fill="#32847e"/>
+ <path d="M50 240Q320 130 420 102V240" fill="#246967"/>
+ <path d="M129 240v-78h205v78" fill="#104148"/>
+ <path d="M139 173h186v59H139z" fill="url(#windows)"/>
+ <path d="M182 240v-92l49-31 49 31v92" fill="#1e5554"/>
+ <path d="M173 153l58-37 57 37M123 162h53m109 0h56" stroke="#ffc085" stroke-width="5"/>
+ <path d="M208 240v-46a23 23 0 0 1 46 0v46" fill="url(#glow)"/>
+ <circle cx="231" cy="150" r="7" fill="#ffc085"/>
+ <path d="M230 115V82" stroke="#ffe6b4" stroke-width="2"/>
+ <path d="M231 82h35l-9 9 9 8h-35" fill="#ff805b"/>
+ <path d="M0 240q57-48 98-18a30 30 0 1 1 45-23q21-6 42 41m98 0q4-51 50-40a44 44 0 1 1 87-22v62" fill="#0a3339"/>
+ <g stroke="#ffc481" stroke-width="1.4"><path d="M36 3Q225 99 408 0"/><path d="M75 22Q269 118 420 32"/></g>
+ <path d="M36 3Q225 99 408 0M75 22Q269 118 420 32" stroke="#ffe8a9" stroke-width="5" stroke-dasharray="1 24" stroke-linecap="round"/>
+ <use href="#star" x="174" y="86"/><use href="#star" x="379" y="77"/><use href="#star" x="103" y="127"/><use href="#star" x="25" y="61"/>
+</svg>
