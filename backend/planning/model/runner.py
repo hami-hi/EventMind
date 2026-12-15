@@ -18,7 +18,7 @@ def stub(stage, payload):
 def invoke(stage, payload, job_id, run_id, provider=None):
     started, timer = now(), perf_counter()
     model = provider or stub
-    if isinstance(model, DeepSeek) and stage != "DYNAMIC_PLANNING":
+    if isinstance(model, DeepSeek) and stage not in ("DYNAMIC_PLANNING", "IMPACT_ANALYSIS"):
         model = stub
     provider_name = "stub" if model is stub else "custom"
     model_name = getattr(model, "__name__", type(model).__name__)
@@ -27,7 +27,15 @@ def invoke(stage, payload, job_id, run_id, provider=None):
     try:
         if isinstance(model, DeepSeek):
             provider_name, model_name = "deepseek", model.model
-            value, tokens_in, tokens_out = model.generate(payload)
+            if stage == "IMPACT_ANALYSIS":
+                from backend.planning.agents.impact.run import impact_request, validate_impact
+                prompt, facts = impact_request(payload)
+                value, tokens_in, tokens_out = model.chat(prompt, facts, 1200)
+                value, error = validate_impact(value, facts)
+                if error:
+                    status = code = error
+            else:
+                value, tokens_in, tokens_out = model.generate(payload)
         else:
             value = model(stage, deepcopy(payload))
     except InvalidOutput:
