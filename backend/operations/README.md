@@ -66,6 +66,29 @@ ORDER BY started_at DESC LIMIT 5;
 
 ## MySQL 联调与回归
 
-已有 001 的开发库需要由数据库负责人核对并应用 [002_operations.sql](../migrations/002_operations.sql)。新库按[初始化说明](../migrations/README.md)顺序执行两份脚本。启动命令仍为 `./deploy/start.ps1`。当前引导员固定为 demo-staff，通知接收人为该引导员及活动范围内的参与者。
+已有 002 的 MySQL 库由数据库负责人在目标库执行 `SOURCE backend/migrations/003_field.sql`。新库按[初始化说明](../migrations/README.md)执行 001 至 003。SQLite 课堂入口启动时由已有初始化流程创建缺少的表。原活动只有一名工作人员时沿用该人，多人时先配置引导员。
+
+## 课程设计扩展联调
+
+用 [OpenAPI](../../contracts/openapi.json) 在 /docs 调试。新接口均位于 `/api/v1/activities/{activityId}` 下。负责人写操作的请求键用 `COMMANDER:操作名:活动编号:ULID`，Swagger 已填演示样例。不同操作内容必须使用新键。以下路径均相对该活动。
+
+1. 负责人读取 GET /operations，查看候选人员、签到窗口和链接。POST /operations 保存带时区的起止时间，可选 staffId 与 rotate。换码保留已有回执。旧演示链接沿用到首次换码。
+2. POST /tasks 按当前有效版本派单，地点来自有效计划。工作人员可先接受再到岗，也可以直接到岗。到岗后可提交 COMPLETED。未完成时提交 EXCEPTION 并填写 note，原进度保留，版本加一。负责人用返回的 incidentId 发起规划。旧版本任务只供回看。
+3. GET /tasks 查看进度，GET /history 查看审批、版本差异、事件、模型调用、反馈及投递。jobs 中的 comparison 解释原快照的场地筛选结果。每个符合硬规则的场地生成单独候选。保持时段和人数，只改变一处场地，按剩余座位从少到多排列，同分按场地编号排序。仅首选请求模型解释。审批任意一项后，旧基线的其他方案无法生效。无解时 POST /resolutions 记录延期或取消意见，不修改活动状态。
+4. GET /deliveries 可按 status 筛选，POST /deliveries/retry 仅重试失败项。自动派单的 publicationId 指向换场记录，主动派单的 publicationId 指向 DISPATCH 记录。旧通知仍可从原发布记录读取。故障测试通过注入超时验证，无外部消息服务。
+5. POST /announcements 用 publish 区分草稿和正式公告。GET /announcements 对参与者隐藏草稿。负责人 GET /check-ins 查看统计，参与者 GET /check-ins/me 查询回执。二维码由前端根据 checkInPath 和可访问的门户域名绘制。
+6. 运行 `python -X utf8 -m pytest backend/operations -q`。联调样例在 frontend/mocks/operations.json。新页面由前端接入。多候选沿用现有指挥台的候选下拉框。
+
+### 缺席与替补
+
+负责人先取 GET /tasks 的 taskId 与 version，向 POST /substitutions 提交 taskId、expectedVersion 和缺席说明 comment。原任务须为待接收或已接收。POST /substitutions/decisions 使用返回的 entryId、decision 和可选 staffId。批准默认取推荐人员，驳回须填写 comment。两个写操作分别用 suggestSubstitute 和 reviewSubstitute 生成请求键。
+
+筛选只考虑有活动权限的工作人员，任务占用区间暂按所属活动时段计算。缺席人员、已经改派的原执行人及有交叠任务者不参与推荐。无合适人选返回 NO_SUBSTITUTE，供人工协调。批准时复查旧任务版本及替补状态，旧任务变为 REASSIGNED，负责人可在历史中追查前后执行人。默认种子只有一名工作人员，完整三人样例见 test_extensions.py。
+
+### 共用场地与验收
+
+批准故障换场时，其他仍使用相同故障场地且预约时间交叠的活动只提醒其负责人核实。不会修改其他计划或通知其参与者。跨场地依赖及设备影响需要平台补充数据。
+
+在仓库根目录运行 `python -X utf8 -m pytest backend/operations/load_checkin.py -q -s`。独立测试使用 SQLite 与预建测试会话，前 60 秒每秒 10 人，再以每秒 20 人提交剩余 400 人，最后重扫 50 次。结果仅代表本机应用层。
 
 在仓库根目录执行 `python -m pytest backend -q`。测试使用隔离 SQLite，按 OpenAPI 校验响应，覆盖审批回滚、版本冲突、驳回、到岗、重启、跨版本重复签到和模型超时。模型默认使用本地替身，可通过 create_app(provider=...) 注入接收 stage、payload 的函数。阶段运行记录保存在 planning_stage_runs.payload 的 model_run 中。

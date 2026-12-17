@@ -1,12 +1,35 @@
+from datetime import datetime
+
 from sqlalchemy import select
 
-from backend.core.db import Activity, Reservation, User, now, uid
+from backend.core.db import Activity, Reservation, User, digest, now, uid
 from backend.core.services import (Problem, audit, get_candidate_for_decision, read_planning_snapshot,
                                    record_candidate_decision, validate_venue)
+from .records import notify, staff_for
 from .models import Approval, Publication, Task
 
 
-def publish(tx, activity_id, snapshot, proposal, approval):
+def notify_shared_venue(tx, snapshot, publication, sender):
+    """同一故障场地、交叠时段的其他活动只提醒负责人核实，不公开内部换场内容。"""
+    plan = snapshot["plan"]
+    parse = datetime.fromisoformat
+    affected = {r["activity_id"] for r in snapshot["reservations"]
+                if r["venue_id"] == plan["venue_id"]
+                and parse(r["start_at"]) < parse(plan["end_at"])
+                and parse(plan["start_at"]) < parse(r["end_at"])}
+    if not affected:
+        return
+    commanders = list(tx.scalars(select(User).where(User.role == "COMMANDER")))
+    for aid in sorted(affected):
+        other = tx.get(Activity, aid)
+        if not other or other.published["venue"]["venue_id"] != plan["venue_id"]:
+            continue
+        notify(tx, aid, digest([publication.id, aid]), other.published["plan_version_id"],
+               [u.id for u in commanders if aid in u.activities],
+               "共用场地出现异常，请核对本活动场地及日程。当前安排未自动变更。", sender)
+
+
+def publish(tx, activity_id, snapshot, proposal, approval, sender):
     """使用调用方的事务，版本、占用、发布和派单一并提交。"""
     activity = tx.get(Activity, activity_id)
     plan = snapshot["plan"]
@@ -22,22 +45,24 @@ def publish(tx, activity_id, snapshot, proposal, approval):
                    venue=dict(venue_id=venue_id, name=venue["name"]), published_at=approval.decided_at,
                    announcement=f"活动已换场，请前往{venue['name']}")
     activity.published = current
-    staff = tx.get(User, "demo-staff")
-    if not staff or staff.role != "STAFF" or activity_id not in staff.activities:
-        raise Problem(503, "TEMPORARILY_UNAVAILABLE", "未配置本活动引导员")
+    staff = staff_for(tx, activity_id)
     guests = tx.scalars(select(User).where(User.role == "PARTICIPANT"))
     recipients = [staff.id] + [u.id for u in guests if activity_id in u.activities]
     publication = Publication(id=uid("pub"), activity_id=activity_id, approval_id=approval.id,
                               version=current["version"], previous=previous, published=current,
                               recipients=recipients)
     tx.add(publication)
+    notify(tx, activity_id, publication.id, current["plan_version_id"], recipients,
+           current["announcement"], sender)
+    if any(v["venue_id"] == plan["venue_id"] and not v["available"] for v in snapshot["venues"]):
+        notify_shared_venue(tx, snapshot, publication, sender)
     tx.add(Task(id=uid("task"), publication_id=publication.id, activity_id=activity_id,
                 staff_id=staff.id, plan_version_id=current["plan_version_id"], venue_id=venue_id,
                 title=f"到{venue['name']}引导入场", status="ASSIGNED", version=1))
     return dict(publication_id=publication.id, published_plan_version_id=current["plan_version_id"])
 
 
-def decide(tx, actor, activity_id, body, trace):
+def decide(tx, actor, activity_id, body, trace, sender=None):
     candidate = get_candidate_for_decision(tx, activity_id, body.candidate_id)
     if candidate["status"] != "PENDING_REVIEW":
         raise Problem(409, "CANDIDATE_ALREADY_DECIDED", "候选已处理")
@@ -56,7 +81,9 @@ def decide(tx, actor, activity_id, body, trace):
         if not check["passed"]:
             raise Problem(422, "RULE_VIOLATION", "场地条件已变化，请重新规划",
                           {"violations": check["violations"]})
-        result.update(publish(tx, activity_id, snapshot, proposal, approval))
+        if candidate["rule_version_id"] != snapshot["rule_version_id"]:
+            raise Problem(409, "PLAN_VERSION_CONFLICT", "校规版本已更新，请重新规划")
+        result.update(publish(tx, activity_id, snapshot, proposal, approval, sender))
     record_candidate_decision(tx, activity_id, body.candidate_id, "PENDING_REVIEW", body.decision)
     tx.add(approval)
     audit(tx, activity_id, actor.id, body.decision, approval.id, trace)

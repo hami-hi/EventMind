@@ -40,10 +40,12 @@ WHERE a.id IS NULL OR a.decision <> 'APPROVE'
 UNION ALL
 SELECT 'tasks', t.id FROM tasks t
 LEFT JOIN publications p ON p.id = t.publication_id AND p.activity_id = t.activity_id
+LEFT JOIN operation_entries e ON e.id = t.publication_id AND e.activity_id = t.activity_id
+    AND e.kind = 'DISPATCH' AND e.target_id = t.id
 LEFT JOIN users u ON u.id = t.staff_id
 LEFT JOIN venues v ON v.id = t.venue_id
-WHERE p.id IS NULL OR u.id IS NULL OR v.id IS NULL
-   OR t.plan_version_id <> p.published->>'$.plan_version_id'
+WHERE (p.id IS NULL AND e.id IS NULL) OR u.id IS NULL OR v.id IS NULL
+   OR t.plan_version_id <> COALESCE(p.published->>'$.plan_version_id', e.details->>'$.plan_version_id')
 UNION ALL
 SELECT 'check_ins', s.id FROM check_ins s
 LEFT JOIN activities a ON a.id = s.activity_id

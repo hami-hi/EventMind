@@ -1,6 +1,26 @@
 from backend.planning.contracts import AgentContext, PlanInput, PlanOutput, Proposal
 
 
+def compare_venues(snapshot, exclusions, ranked):
+    """解释编排器保存的筛选结果，不重新选址或生成可批准的候选。"""
+    plan = snapshot["plan"]
+    excluded = {item["venue_id"]: item["message"] for item in exclusions}
+    by_venue = {item["to_venue_id"]: (i, item) for i, item in enumerate(ranked, 1)}
+    approved = next((item for item in ranked if item["status"] == "APPROVED"), None)
+    options = []
+    for venue in snapshot["venues"]:
+        key = venue["venue_id"]
+        if key == plan["venue_id"]:
+            continue
+        remaining = venue["capacity"] - plan["expected_attendees"]
+        rank, candidate = by_venue.get(key, (None, {}))
+        reason = excluded.get(key) or candidate.get("reason", "未生成候选")
+        options.append(dict(venue_id=key, name=venue["name"], selected=(candidate == approved if approved else rank == 1),
+                            rank=rank, candidate_id=candidate.get("candidate_id"), status=candidate.get("status"),
+                            feasible=key not in excluded, spare_capacity=remaining, reason=reason))
+    return options
+
+
 def proposal_for(payload: PlanInput) -> Proposal:
     plan = payload["snapshot"]["plan"]
     return dict(to_venue_id=payload["selected_venue_id"], start_at=plan["start_at"],

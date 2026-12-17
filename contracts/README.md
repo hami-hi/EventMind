@@ -1,6 +1,6 @@
 # 一周版接口契约
 
-前端、后端和 mock 共同使用 [OpenAPI 3.1](openapi.json)。其中定义本周 15 个可调用接口的请求、响应、类型、必填项、枚举、权限、状态码及 JSON 示例。下文定义跨请求的业务行为和后端模块交接。接口变更由提供方与使用方同步评审，并一起更新契约、mock 和实现。
+前端、后端和 mock 共同使用 [OpenAPI 3.1](openapi.json)。其中定义当前 29 个可调用接口的请求、响应、类型、必填项、枚举、权限、状态码及 JSON 示例。下文定义跨请求的业务行为和后端模块交接。接口变更由提供方与使用方同步评审，并一起更新契约、mock 和实现。
 
 ## 接口清单与提供方
 
@@ -37,9 +37,9 @@
 2. 场地管理员上报停用，只传 `description` 和 `occurredAt`。BE-1 按活动当前计划找到主会场，在同一个事务写故障事件和由 BE-1 更新的停用状态。停用操作对已经停用的同一场地不增加状态版本。BE-1 按 `activityId + venueId` 检查场地管理权限。
 3. 指挥负责人以 `incidentId` 发起规划。BE-1 的编排器在受理时绑定当前有效计划版本，返回 202 和 `Location`。FE-1 每秒查询一次，终态停止轮询，前端可以在 30 秒后提示稍后继续查看。后端状态由 `QUEUED` 到 `RUNNING`，再到 `SUCCEEDED`、`NO_FEASIBLE_SOLUTION` 或 `FAILED`。只有成功状态有候选 ID，只有失败状态有 `failureCode`。前两种运行中状态的列表为空。基础计划改变后，旧任务可以返回 `STALE_BASELINE`，由负责人重新发起。
 4. BE-1 将事件分析阶段的严重级和标签投影为事件的 `riskSeverity` 和 `riskTags`；事件首次上报或分析降级时使用 UNKNOWN 和空列表。FE-1 按候选 ID 查询基线、快照、规则版本、场地差异与 `agentRunIds`。BE-2 接收候选 ID、`expectedPlanVersionId` 和决定，驳回时还要求 `comment`。批准返回 201 及发布编号；驳回返回 201 和审批编号，保持原计划。
-5. 批准时 BE-2 与 BE-1 在同一数据库事务中锁定或以等价的并发保护读取**候选、当前计划和相关资源占用**。若基线不符返回 `PLAN_VERSION_CONFLICT`，若候选已决定返回 `CANDIDATE_ALREADY_DECIDED`，若当前规则不通过返回 `RULE_VIOLATION`，详情中的 `violations` 列出 `ruleId`、`ruleVersionId`、`field`、`reason`。成功时记录决定、新有效版本、占用及发布记录，同时为预设引导员创建一条任务，并将受影响的接收人 ID 快照写入发布记录。事务提交后，门户和任务可读，通知从该发布记录按接收人派生，`notificationId` 对同一发布与接收人保持稳定。任务按发布和任务种类去重。
+5. 批准时 BE-2 与 BE-1 在同一数据库事务中锁定或以等价的并发保护读取**候选、当前计划和相关资源占用**。若基线不符返回 `PLAN_VERSION_CONFLICT`，若候选已决定返回 `CANDIDATE_ALREADY_DECIDED`，若当前规则不通过返回 `RULE_VIOLATION`，详情中的 `violations` 列出 `ruleId`、`ruleVersionId`、`field`、`reason`。成功时记录决定、新有效版本、占用及发布记录，同时为本活动引导员创建一条任务，并将受影响的接收人 ID 快照写入发布记录。事务提交后，门户和任务可读，通知从该发布记录按接收人派生，`notificationId` 对同一发布与接收人保持稳定。任务按发布和任务种类去重。
 6. 工作人员读取本人任务，以 `expectedVersion` 将 `ASSIGNED` 改为 `ARRIVED`，成功后版本加一。仍在处理原动作时复用原键。版本过期返回 `TASK_VERSION_CONFLICT`，使用新键尝试非法状态转换返回 `INVALID_TASK_TRANSITION`。
-7. FE-2 从扫码入口取得活动编号和二维码 token，登录后只把 token 放入签到 JSON。BE-2 先校验角色、活动资格、token 和有效窗口，再按 `activityId + participantId` 做持久化唯一约束。首次签到返回 201 与 `alreadyCheckedIn:false`，合法重扫返回 200 与 `alreadyCheckedIn:true`，回执 ID 和时间相同。无效凭据返回 422 `INVALID_QR`，窗口关闭返回 422 `CHECK_IN_CLOSED`。验收时查询持久化记录核对重扫只计一人，本周不提供签到汇总 HTTP 接口。
+7. FE-2 从扫码入口取得活动编号和二维码 token，登录后只把 token 放入签到 JSON。BE-2 先校验角色、活动资格、token 和有效窗口，再按 `activityId + participantId` 做持久化唯一约束。首次签到返回 201 与 `alreadyCheckedIn:false`，合法重扫返回 200 与 `alreadyCheckedIn:true`，回执 ID 和时间相同。无效凭据返回 422 `INVALID_QR`，窗口关闭返回 422 `CHECK_IN_CLOSED`。验收时查询持久化记录核对重扫只计一人，负责人可调用 GET /activities/{activityId}/check-ins 查看汇总。
 
 ## 后端模块接口
 
@@ -64,3 +64,7 @@
 - **FE-1、FE-2** 从 OpenAPI 的 `requestBody.content.application/json.examples` 和 `responses.*.content.application/json.examples` 取样例。共享的 `act-demo-01`、`plan-v1`、`plan-v2`、`job-demo-01` 和 `cand-demo-01` 贯穿同一场景。实现页面时可切换成功、等待、无解、驳回与重复签到的样例。
 - **BE-1** 先跑登录、会话与活动查询，同时发布 `PlanningSnapshot` 的固定实现与四个服务签名 stub。**BE-2** 在候选尚未接通时用同一候选样例验证真实审批写入，并先交付模型适配器与运行记录供编排器做降级测试。
 - **联调** 先按契约对齐字段和返回码，再切换真实 API。任何新增字段、状态或变更行为都在同一 PR 更新 OpenAPI，并由消费方负责人核对。
+
+## 课程设计现场扩展
+
+新增的 14 个操作及任务状态见 [现场联调说明](../backend/operations/README.md)。接口的操作名、请求键与字段以 openapi.json 为准。[样例](../frontend/mocks/operations.json) 按 operationId 索引。

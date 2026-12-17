@@ -1,0 +1,56 @@
+{
+  "getOperations": {
+    "staffIds": ["demo-staff"], "staffId": "demo-staff",
+    "opensAt": "2026-01-10T11:00:00Z", "closesAt": "2026-01-10T13:00:00Z",
+    "qrToken": "demo-qr-act-demo-01",
+    "checkInPath": "/portal/activities/act-demo-01/check-in?token=demo-qr-act-demo-01"
+  },
+  "dispatchTask": {
+    "taskId": "task-01", "activityId": "act-demo-01", "planVersionId": "plan-v1",
+    "venueId": "venue-main", "title": "引导入场", "status": "ASSIGNED", "version": 1
+  },
+  "submitTaskFeedback": {
+    "taskId": "task-01", "activityId": "act-demo-01", "planVersionId": "plan-v1",
+    "venueId": "venue-main", "title": "引导入场", "status": "ARRIVED", "version": 4,
+    "incidentId": "incident-01"
+  },
+  "listActivityTasks": {
+    "items": [{
+      "taskId": "task-01", "activityId": "act-demo-01", "planVersionId": "plan-v1",
+      "venueId": "venue-main", "title": "引导入场", "status": "ARRIVED", "version": 4,
+      "staffId": "demo-staff", "note": null, "current": true
+    }]
+  },
+  "listDeliveries": {
+    "items": [{
+      "notificationId": "notification-01", "activityId": "act-demo-01", "publicationId": "entry-01",
+      "planVersionId": "plan-v1", "message": "新任务（主会场）引导入场", "createdAt": "2026-01-10T11:05:00Z",
+      "recipientId": "demo-staff", "status": "FAILED", "attempts": 1
+    }]
+  },
+  "getAttendance": {
+    "count": 1, "items": [{"participantId":"demo-participant","checkInId":"chk-01","checkedInAt":"2026-01-10T11:30:00Z"}]
+  },
+  "getMyReceipt": {
+    "receipt": {"checkInId":"chk-01","activityId":"act-demo-01","checkedInAt":"2026-01-10T11:30:00Z","status":"CHECKED_IN","alreadyCheckedIn":true}
+  },
+  "listAnnouncements": {
+    "items": [{"entryId":"entry-02","actorId":"demo-commander","targetId":"plan-v1","kind":"ANNOUNCEMENT","createdAt":"2026-01-10T11:15:00Z","details":{"message":"请有序入场"}}]
+  },
+  "recordResolution": {
+    "entryId":"entry-03","actorId":"demo-commander","targetId":"job-01","kind":"RESOLUTION",
+    "createdAt":"2026-01-10T11:45:00Z","details":{"decision":"DELAY","comment":"等待场地恢复"}
+  },
+  "getOperationHistory": {
+    "incidents":[], "jobs":[], "stages":[], "candidates":[], "approvals":[], "publications":[],
+    "deliveries":[], "tasks":[], "entries":[], "audits":[]
+  },
+  "suggestSubstitute": {
+    "entryId":"entry-04","actorId":"demo-commander","targetId":"task-01","kind":"SUBSTITUTION_PROPOSED",
+    "createdAt":"2026-01-10T11:46:00Z","details":{"eligible":["staff-03"],"recommended":"staff-03","excluded":[{"staffId":"demo-staff","reason":"缺席"}]}
+  },
+  "reviewSubstitute": {
+    "entryId":"entry-05","actorId":"demo-commander","targetId":"entry-04","kind":"SUBSTITUTION_APPROVED",
+    "createdAt":"2026-01-10T11:47:00Z","details":{"taskId":"task-02","previousTaskId":"task-01","staffId":"staff-03"}
+  }
+}

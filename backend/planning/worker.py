@@ -83,23 +83,32 @@ def calculate(snapshot, incident, job_id, agents, provider=None):
     stage("schedule", dict(snapshot=snapshot, exclude_venue_id=plan["venue_id"]), None,
           lambda obj: {v["venue_id"]: v["feasible"] for v in obj["candidates"]} == truth
           and obj["no_solution"] == (not valid))
-    candidate = None
+    candidates = []
     if valid:
-        best = min(valid, key=lambda v: v["venue_id"])
+        # 课程版全部方案保持原时段，仅改变一处场地。调整数相同则优先减少空置座位。
+        valid.sort(key=lambda v: (v["capacity"] - plan["expected_attendees"], v["venue_id"]))
+        best = valid[0]
         proposal = dict(to_venue_id=best["venue_id"], start_at=plan["start_at"], end_at=plan["end_at"])
         explanation = stage("plan", dict(snapshot=snapshot, selected_venue_id=best["venue_id"],
                                          exclusions=excluded),
                             dict(rationale="场地可用、容量足够且时段无冲突"),
                             lambda obj: obj["proposal"] == proposal and isinstance(obj["rationale"], str)
                             and 0 < len(obj["rationale"]) <= 500)
-        candidate = dict(candidate_id=uid("cand"), activity_id=plan["activity_id"], job_id=job_id,
+        for rank, venue in enumerate(valid, 1):
+            spare = venue["capacity"] - plan["expected_attendees"]
+            basis = (f"第{rank}选，原时段换场一次，剩余{spare}座。同等调整优先空座少者，再按场地编号排序。"
+                     if len(valid) > 1 else "")
+            # 模型仅解释首选，备选不得复用首选的地点描述。
+            reason = explanation["rationale"] if rank == 1 else f"{venue['name']}通过场地校验。"
+            candidates.append(dict(candidate_id=uid("cand"), activity_id=plan["activity_id"], job_id=job_id,
                          base_plan_version_id=plan["plan_version_id"],
                          resource_snapshot_id=snapshot["resource_snapshot_id"],
                          rule_version_id=snapshot["rule_version_id"], status="PENDING_REVIEW",
-                         from_venue_id=plan["venue_id"], **proposal, to_venue_name=best["name"],
-                         expected_attendees=plan["expected_attendees"], venue_capacity=best["capacity"],
-                         reason=explanation["rationale"], agent_run_ids=[s["run_id"] for s in stages])
-    return event, stages, excluded, candidate
+                         from_venue_id=plan["venue_id"], to_venue_id=venue["venue_id"],
+                         start_at=plan["start_at"], end_at=plan["end_at"], to_venue_name=venue["name"],
+                         expected_attendees=plan["expected_attendees"], venue_capacity=venue["capacity"],
+                         reason=(basis + reason)[:500], agent_run_ids=[s["run_id"] for s in stages]))
+    return event, stages, excluded, candidates
 
 
 def process(engine, job_id, agents, provider=None):
@@ -112,7 +121,7 @@ def process(engine, job_id, agents, provider=None):
         incident_id = row.data["incident_id"]
         incident = tx.get(IncidentRow, incident_id).data
 
-    event, stages, excluded, candidate = calculate(snapshot, incident, job_id, agents, provider)
+    event, stages, excluded, candidates = calculate(snapshot, incident, job_id, agents, provider)
     with transaction(engine, True) as tx:
         job = tx.get(PlanningJob, job_id, with_for_update=True)
         if job.data["status"] != "RUNNING":
@@ -125,9 +134,9 @@ def process(engine, job_id, agents, provider=None):
         row = tx.get(IncidentRow, incident_id)
         row.data = dict(incident, risk_severity=event["severity"], risk_tags=event["risk_tags"])
         result = dict(job.data, excluded_venues=excluded, status="NO_FEASIBLE_SOLUTION")
-        if candidate:
-            tx.add(Candidate(data=candidate))
-            result.update(status="SUCCEEDED", candidate_ids=[candidate["candidate_id"]])
+        if candidates:
+            tx.add_all(Candidate(data=item) for item in candidates)
+            result.update(status="SUCCEEDED", candidate_ids=[item["candidate_id"] for item in candidates])
         job.data = result
 
 
