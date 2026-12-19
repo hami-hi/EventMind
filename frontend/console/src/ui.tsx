@@ -20,7 +20,7 @@ const time = new Intl.DateTimeFormat('zh-CN', {
 export const formatDate = (value: string) => date.format(new Date(value));
 export const formatTime = (value: string) => time.format(new Date(value));
 
-export function localIncidentTime(value: string) { return new Date(`${value}:00+08:00`).toISOString(); }
+export function localIncidentTime(value: string) { return new Date(`${value}+08:00`).toISOString(); }
 
 export function currentLocalTime() {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 16);
@@ -50,8 +50,8 @@ export function Empty({ children }: { children: ReactNode }) {
 
 const messages: Partial<Record<Schema['Error']['code'], string>> = {
   UNAUTHENTICATED: '登录已过期，请重新登录。', INVALID_CREDENTIALS: '账号或密码有误。',
-  FORBIDDEN: '当前账号无权执行此操作。', PLAN_VERSION_CONFLICT: '基线已更新。请刷新候选或重新发起规划。',
-  CANDIDATE_ALREADY_DECIDED: '该候选已经审批，已停止重复提交。',
+  FORBIDDEN: '当前账号无权执行此操作。',
+  CANDIDATE_ALREADY_DECIDED: '该记录已有审批结果。',
   RULE_VIOLATION: '当前候选未通过场地规则复核。请查看原因后重新规划。',
   TASK_VERSION_CONFLICT: '任务版本已更新。请核对刷新后的任务再提交。',
   INVALID_TASK_TRANSITION: '任务状态已变化，当前无法执行该操作。',
@@ -65,7 +65,10 @@ export function Failure({ error }: { error: unknown }) {
   const requestId = issue?.requestId ?? (error instanceof ApiError ? error.requestId : undefined);
   return <div className="failure" role="alert"><AlertCircle size={17} /><div>{text}
     {Array.isArray(reasons) && <ul>{reasons.flatMap((row, index) => typeof row?.reason === 'string'
-      ? [<li key={index}>{row.reason}</li>] : [])}</ul>}
+      ? [<li key={index}>{row.reason}
+        {[row.ruleId, row.ruleVersionId, row.field].filter((value) => typeof value === 'string' && value).length > 0 &&
+          <small>{[row.ruleId, row.ruleVersionId, row.field].filter((value) => typeof value === 'string' && value).join(' · ')}</small>}
+      </li>] : [])}</ul>}
     {requestId && <small>请求编号 <code>{requestId}</code></small>}
   </div></div>;
 }

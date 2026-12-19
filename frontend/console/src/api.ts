@@ -3,8 +3,10 @@ import { ulid } from 'ulid';
 import type { components, operations, paths } from './schema';
 
 export type Schema = components['schemas'];
-type WriteOperation = Extract<keyof operations,
-  'reportVenueIncident' | 'createPlanningJob' | 'submitApproval' | 'submitTaskFeedback'>;
+export type WriteOperation = Extract<keyof operations,
+  'reportVenueIncident' | 'createPlanningJob' | 'submitApproval' | 'submitTaskFeedback' |
+  'configureOperations' | 'dispatchTask' | 'suggestSubstitute' | 'reviewSubstitute' |
+  'recordResolution' | 'postAnnouncement' | 'retryDelivery'>;
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly problem?: Schema['Error'], readonly requestId?: string) {

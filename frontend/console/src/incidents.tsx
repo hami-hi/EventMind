@@ -31,11 +31,9 @@ interface IncidentProps {
 export function Incidents(props: IncidentProps) {
   const { items, selectedId, choose, refresh, error, loading, user } = props;
   const [report, setReport] = useState(false);
-  const ordered = [...items].sort((left, right) => Date.parse(right.reportedAt) - Date.parse(left.reportedAt)
-    || left.incidentId.localeCompare(right.incidentId));
   return <section id="incidents" className="panel" aria-labelledby="incidents-title">
     <div className="panel-heading"><div><span className="section-icon amber"><AlertTriangle size={19} /></span>
-      <div><h2 id="incidents-title">异常事件</h2><p>按上报时间排序 · {items.length} 条记录</p></div></div>
+      <div><h2 id="incidents-title">异常事件</h2><p>{items.length} 条记录</p></div></div>
       <div className="actions"><button className="icon-button" type="button" onClick={refresh} disabled={loading} aria-label="刷新异常列表"><RefreshCw size={17} /></button>
       {user.role === 'VENUE_MANAGER' && <button type="button" className="primary" onClick={() => setReport(true)}><Plus size={17} /> 上报故障</button>}</div>
     </div>
@@ -43,10 +41,11 @@ export function Incidents(props: IncidentProps) {
       {error != null && <Failure error={error} />}
       {loading && !items.length && <Empty>正在读取异常记录…</Empty>}
       {!loading && error == null && !items.length && <Empty>当前活动暂无异常记录</Empty>}
-      {ordered.length > 0 && <ul className="incident-list">{ordered.map((entry) => <li key={entry.incidentId}>
+      {items.length > 0 && <ul className="incident-list">{items.map((entry) => <li key={entry.incidentId}>
         <button className="incident" type="button" aria-pressed={selectedId === entry.incidentId} onClick={() => choose(entry.incidentId)}>
           <span className="incident-body"><span className="incident-title">{entry.description}</span>
             <span className="meta">{formatDate(entry.occurredAt)} · {entry.venueId}</span>
+            <span className="meta">{entry.type === 'TASK_EXCEPTION' ? '任务异常' : '场地故障'} · 上报人 {entry.reportedBy}{entry.taskId && ` · 任务 ${entry.taskId}`}</span>
             {entry.riskTags.length > 0 && <span className="risk-tags">{entry.riskTags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
           </span><span className={`pill risk-${entry.riskSeverity.toLowerCase()}`}>{risk[entry.riskSeverity]}</span><ChevronRight size={17} />
         </button>

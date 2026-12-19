@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, jobLocation, requireData, type ConsoleClient, type Schema, type WriteKeys } from './api';
 import { Dialog } from './incidents';
 import { Empty, Failure, formatDate, formatTime } from './ui';
+import { record, records, text } from './field-common';
+import { comparisonFor, conflictWindows, NoSolution, PlanningComparison } from './planning-evidence';
 
 const jobStatus: Record<Schema['Job']['status'], string> = {
   QUEUED: '排队中', RUNNING: '正在校验场地', SUCCEEDED: '候选已生成', NO_FEASIBLE_SOLUTION: '无可用场地', FAILED: '规划失败',
@@ -21,9 +23,12 @@ interface PlanningProps {
   defaultReject: boolean;
   refreshIncidents: () => void;
   refreshActivities: () => Promise<void>;
+  history?: Schema['OperationHistory'];
+  refreshHistory: () => void;
 }
 
-export function Planning({ client, keys, item, user, incident, mock, defaultReject, refreshIncidents, refreshActivities }: PlanningProps) {
+export function Planning({ client, keys, item, user, incident, mock, defaultReject, refreshIncidents,
+  refreshActivities, history, refreshHistory }: PlanningProps) {
   const activityId = item.activity.activityId;
   const storageKey = `eventmind.console.job:${user.userId}:${activityId}`;
   const [tracked, setTracked] = useState(() => mock ? '' : sessionStorage.getItem(storageKey) ?? '');
@@ -31,6 +36,7 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
   const [choice, setChoice] = useState('');
   const [candidate, setCandidate] = useState<Schema['Candidate']>();
   const [approval, setApproval] = useState<Schema['Approval']>();
+  const [approvalComment, setApprovalComment] = useState('');
   const [approving, setApproving] = useState(false);
   const [posting, setPosting] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -61,6 +67,7 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
         if (next.status !== 'QUEUED' && next.status !== 'RUNNING') {
           setPolling(false);
           refreshIncidents();
+          refreshHistory();
         } else if (Date.now() - started >= 30_000) {
           setSlow(true);
           setPolling(false);
@@ -76,7 +83,7 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
     }
     timer = setTimeout(query, 1000);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [activityId, attempt, canCommand, client, mock, refreshIncidents, storageKey, tracked]);
+  }, [activityId, attempt, canCommand, client, mock, refreshIncidents, refreshHistory, storageKey, tracked]);
 
   useEffect(() => {
     if (!candidateId) return;
@@ -106,6 +113,7 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
       setChoice('');
       setCandidate(undefined);
       setApproval(undefined);
+      setApprovalComment('');
       setApprovalError(undefined);
       setJob({ ...accepted, activityId, candidateIds: [], excludedVenues: [] });
       setPolling(true);
@@ -122,7 +130,21 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
     [403, 422].includes(approvalError.status) || approvalError.problem?.code === 'PLAN_VERSION_CONFLICT' ||
     approvalError.problem?.code === 'CANDIDATE_ALREADY_DECIDED'
   );
-  const venueName = (id: string) => item.publishedPlan.venue.venueId === id ? item.publishedPlan.venue.name : demoVenues[id] ?? id;
+  const historyJob = records(history?.jobs).find((entry) => entry.jobId === job?.jobId);
+  const snapshot = record(historyJob?.snapshot);
+  const options = comparisonFor(historyJob);
+  const searched = options.length ? options : records(snapshot.venues).filter((venue) => venue.venueId !== record(snapshot.plan).venueId);
+  const decisionRecord = current && records(history?.approvals).find((entry) => entry.candidateId === current.candidateId);
+  const rejectComment = text(decisionRecord?.comment) ?? (approval?.candidateId === current?.candidateId ? approvalComment : '');
+  const venueName = (id: string) => item.publishedPlan.venue.venueId === id ? item.publishedPlan.venue.name
+    : text(records(snapshot.venues).find((venue) => venue.venueId === id)?.name) ?? demoVenues[id] ?? id;
+
+  function chooseCandidate(id: string) {
+    setChoice(id);
+    setApproval(undefined);
+    setApprovalComment('');
+    setApprovalError(undefined);
+  }
 
   async function decide(decision: Schema['ApprovalInput']['decision'], comment: string) {
     if (!current || blocked) return;
@@ -134,8 +156,10 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
       const result = requireData(await client.POST('/activities/{activityId}/approvals', { params: { path: { activityId }, header: write.headers }, body }));
       write.complete();
       setApproval(result);
+      setApprovalComment(comment);
       setCandidate({ ...current, status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' });
       setApproving(false);
+      refreshHistory();
       if (decision === 'APPROVE') await refreshActivities();
     } catch (error) {
       setApprovalError(error);
@@ -145,6 +169,7 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
         if (error.status === 409) {
           setCandidateAttempt((count) => count + 1);
           await refreshActivities();
+          refreshHistory();
         }
       }
     }
@@ -164,17 +189,26 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
           <button type="button" onClick={() => setCandidateAttempt((count) => count + 1)}><RefreshCw size={15} /> 重查候选</button></div>}
         {!job && jobError == null && <Empty>{tracked ? '正在恢复规划进度…' : '选中一条异常并发起规划。'}</Empty>}
         {job && <div className="job-state" role="status"><span className={`pill ${job.status === 'SUCCEEDED' ? 'pill-active' : 'pill-muted'}`}>{jobStatus[job.status]}</span>
-          <span className="meta">任务 <code>{job.jobId}</code></span></div>}
+          <span className="meta">任务 <code>{job.jobId}</code> · 事件 <code>{job.incidentId}</code></span></div>}
         {slow && <p className="meta">规划仍在后台运行，可以稍后继续查看。</p>}
         {(slow || (tracked && jobError != null)) && <button type="button" onClick={() => setAttempt((count) => count + 1)}><RefreshCw size={15} /> 继续查询任务</button>}
         {job?.status === 'FAILED' && <Empty>{job.failureCode === 'STALE_BASELINE' ? '计划或资源基线已变化，请重新规划。' : '后台规划失败，请重新规划。'}</Empty>}
-        {job?.status === 'NO_FEASIBLE_SOLUTION' && <Empty>当前没有同时满足可用状态、容量和时段规则的场地。</Empty>}
+        {job?.status === 'NO_FEASIBLE_SOLUTION' && <NoSolution key={job.jobId} job={job}
+          scope={{ client, keys, item, user }} entries={history?.entries ?? []} refresh={refreshHistory} />}
+        {searched.length > 0 && <p className="meta">搜索范围 · {searched.flatMap((venue) => text(venue.name) ?? text(venue.venueId) ?? []).join('、')}</p>}
         {!!job?.excludedVenues.length && <div className="exclusions"><h3>排除场地</h3><ul>{job.excludedVenues.map((entry) => <li key={entry.venueId}>
-          <CircleAlert size={17} /><span><strong>{venueName(entry.venueId)}</strong><small>{exclusion[entry.reason]} · {entry.message}</small></span>
+          <CircleAlert size={17} /><span><strong>{venueName(entry.venueId)}</strong>
+            <small>{exclusion[entry.reason]} · {entry.message}</small>
+            <small>规则 {entry.reason}{text(snapshot.ruleVersionId) && ` · ${text(snapshot.ruleVersionId)}`}</small>
+            {conflictWindows(snapshot, entry.venueId).map((window, index) => <small key={index}>
+              {window.activityId} · 交叠 {formatDate(window.start)} 至 {formatDate(window.end)}
+            </small>)}
+          </span>
         </li>)}</ul></div>}
-        {job && job.candidateIds.length > 1 && <label className="field">候选方案<select value={candidateId} onChange={(event) => {
-          setChoice(event.target.value); setApproval(undefined); setApprovalError(undefined);
-        }}>{job.candidateIds.map((id) => <option key={id}>{id}</option>)}</select></label>}
+        <PlanningComparison options={options} selected={candidateId} choose={chooseCandidate} ids={job?.candidateIds ?? []} />
+        {job && job.candidateIds.length > 1 && !options.length && <label className="field">候选方案<select value={candidateId} onChange={(event) => chooseCandidate(event.target.value)}>
+          {job.candidateIds.map((id, index) => <option value={id} key={id}>第 {index + 1} 选 · {id}</option>)}
+        </select></label>}
         {candidateId && !current && candidateError == null && <Empty>正在读取候选差异…</Empty>}
         {current && <article className="candidate">
           <div className="candidate-heading"><h3><MapPin size={18} /> 候选场地</h3><span className="pill pill-active">{candidateStatus[current.status]}</span></div>
@@ -188,6 +222,7 @@ export function Planning({ client, keys, item, user, incident, mock, defaultReje
           {stale && <p className="meta">此候选的基线已过期，请重新规划。</p>}
           {approval && <p className="result" role="status"><Check size={16} /> {approval.decision === 'APPROVE' ? '审批通过并发布' : '已驳回 · 原版本继续生效'}
             <code>{approval.publicationId ?? approval.approvalId}</code></p>}
+          {current.status === 'REJECTED' && rejectComment && <p>驳回意见 · {rejectComment}</p>}
           {current.status === 'PENDING_REVIEW' && <button type="button" className="primary" disabled={blocked} onClick={() => {
             setApprovalError(undefined); setApproving(true);
           }}>审核并确认</button>}

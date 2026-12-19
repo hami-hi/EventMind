@@ -1,5 +1,6 @@
 import contract from '../../../contracts/openapi.json';
 import type { Schema } from '../../console/src/api';
+import { createFieldMock, MockOperationError } from '../../console/src/mock-operations';
 
 type ContractPath = keyof typeof contract.paths;
 
@@ -25,7 +26,8 @@ export type Scenario = keyof typeof scenarios;
 export const mockUsers = {
   'demo-commander': { userId: 'user-commander', displayName: '演示指挥负责人', role: 'COMMANDER' },
   'demo-venue-manager': { userId: 'user-venue', displayName: '演示场地管理员', role: 'VENUE_MANAGER' },
-  'demo-staff': { userId: 'user-staff', displayName: '演示工作人员', role: 'STAFF' },
+  'demo-staff': { userId: 'demo-staff', displayName: '演示工作人员', role: 'STAFF' },
+  'staff-03': { userId: 'staff-03', displayName: '演示替补人员', role: 'STAFF' },
 } as const satisfies Record<string, Omit<Schema['SessionUser'], 'activityIds'>>;
 
 export function createConsoleMock(scenario: Scenario): typeof fetch {
@@ -34,9 +36,10 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
   activity.publishedPlan.venue.name = '主会场';
   const activityId = activity.activity.activityId;
   const incidents = sample<Schema['IncidentList']>('/activities/{activityId}/incidents', 'get', 200);
-  const jobs = new Map<string, { job: Schema['Job']; fetched: number }>();
+  const jobs = new Map<string, { job: Schema['Job']; fetched: number; ruleVersionId: string }>();
   const candidates = new Map<string, Schema['Candidate']>();
-  const tasks: Schema['Task'][] = [];
+  const approvals: Record<string, unknown>[] = [];
+  const publications: Record<string, unknown>[] = [];
   const sessions = new Map<string, Schema['SessionUser']>();
   const written = new Map<string, { body: string; send: () => Response }>();
 
@@ -44,6 +47,27 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
     Response.json({ code, message, requestId: 'req-console-mock' }, { status, headers: { 'X-Request-Id': 'req-console-mock' } });
   const ok = (body: unknown, status = 200, headers?: HeadersInit) => Response.json(body, { status, headers });
   const forbidden = () => error(403, 'FORBIDDEN', '当前角色无此权限');
+  const venueNames: Record<string, string> = { 'venue-a': '备用场地 A', 'venue-b': '备用场地 B', 'venue-c': '备用场地 C', 'venue-main': '主会场' };
+  const field = createFieldMock(activity, incidents, () => ({
+    candidates: [...candidates.values()], approvals, publications,
+    jobs: [...jobs.values()].map(({ job, ruleVersionId }) => {
+      const comparison = [
+        ...job.candidateIds.flatMap((id, index) => {
+          const candidate = candidates.get(id);
+          return candidate ? [{ venueId: candidate.toVenueId, name: candidate.toVenueName, candidateId: id,
+            rank: index + 1, feasible: true, status: candidate.status, spareCapacity: candidate.venueCapacity - candidate.expectedAttendees,
+            reason: candidate.reason }] : [];
+        }),
+        ...job.excludedVenues.map((venue) => ({ venueId: venue.venueId, name: venueNames[venue.venueId],
+          feasible: false, reason: venue.message })),
+      ];
+      return { ...job, comparison, snapshot: { ruleVersionId,
+        plan: { startAt: activity.activity.startAt, endAt: activity.activity.endAt },
+        venues: comparison.map(({ venueId, name }) => ({ venueId, name })),
+        reservations: [{ venueId: 'venue-a', activityId: 'act-lecture', startAt: activity.activity.startAt, endAt: activity.activity.endAt }],
+      } };
+    }),
+  }));
 
   return async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -63,7 +87,7 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
     if (path === '/me') return ok(user);
     if (path === '/auth/logout') { sessions.delete(token); return new Response(null, { status: 204 }); }
     if (path === '/activities') return ok(activities);
-    if (path === '/me/tasks' && request.method === 'GET') return user.role === 'STAFF' ? ok({ items: tasks }) : forbidden();
+    if (path === '/me/tasks' && request.method === 'GET') return user.role === 'STAFF' ? ok(field.myTasks(user.userId)) : forbidden();
 
     const prefix = `/activities/${activityId}/`;
     if (!path.startsWith(prefix)) return error(404, 'NOT_FOUND', '对象不存在');
@@ -81,6 +105,11 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
       if (user.role !== 'COMMANDER') return forbidden();
       const candidate = candidates.get(route.slice('candidates/'.length));
       return candidate ? ok(candidate) : error(404, 'NOT_FOUND', '候选不存在');
+    }
+    if (!post) {
+      const result = field.read(route, new URL(request.url).searchParams);
+      if (result !== undefined) return user.role === 'COMMANDER' ? ok(result) : forbidden();
+      return error(404, 'NOT_FOUND', '对象不存在');
     }
 
     const body = await request.text();
@@ -115,14 +144,19 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
       Object.assign(job, { jobId: `job-mock-${jobs.size + 1}`, incidentId, basePlanVersionId: activity.publishedPlan.planVersionId });
       if (job.status === 'SUCCEEDED') {
         const fixture = sample<Schema['Candidate']>('/activities/{activityId}/candidates/{candidateId}', 'get', 200);
-        const candidate = { ...fixture, jobId: job.jobId, candidateId: `cand-mock-${jobs.size + 1}`,
-          basePlanVersionId: job.basePlanVersionId, fromVenueId: activity.publishedPlan.venue.venueId };
-        candidates.set(candidate.candidateId, candidate);
-        job.candidateIds = [candidate.candidateId];
+        const backupIds = ['venue-b', 'venue-c', 'venue-main'].filter((id) => id !== activity.publishedPlan.venue.venueId).slice(0, 2);
+        job.candidateIds = backupIds.map((venueId, index) => {
+          const candidate = { ...fixture, jobId: job.jobId, candidateId: `cand-mock-${jobs.size + 1}-${index + 1}`,
+            basePlanVersionId: job.basePlanVersionId, fromVenueId: activity.publishedPlan.venue.venueId,
+            toVenueId: venueId, toVenueName: venueNames[venueId]!, venueCapacity: 1000 + index * 200,
+            reason: `保持原时段 · 场地有空余容量 · 第 ${index + 1} 选` };
+          candidates.set(candidate.candidateId, candidate);
+          return candidate.candidateId;
+        });
       }
-      incident.riskSeverity = 'HIGH';
-      incident.riskTags = ['场地停用', '当前会场受影响'];
-      jobs.set(job.jobId, { job, fetched: 0 });
+      incident.riskSeverity = incident.type === 'VENUE_UNAVAILABLE' ? 'HIGH' : 'UNKNOWN';
+      incident.riskTags = incident.type === 'VENUE_UNAVAILABLE' ? ['场地停用', '当前会场受影响'] : [];
+      jobs.set(job.jobId, { job, fetched: 0, ruleVersionId: 'rules-v1' });
       const accepted = { jobId: job.jobId, incidentId, basePlanVersionId: job.basePlanVersionId, status: 'QUEUED' } satisfies Schema['JobAccepted'];
       return remember(202, accepted, { Location: `/api/v1/${prefix.slice(1)}planning-jobs/${job.jobId}` });
     }
@@ -138,28 +172,38 @@ export function createConsoleMock(scenario: Scenario): typeof fetch {
       candidate.status = approved ? 'APPROVED' : 'REJECTED';
       const approval = sample<Schema['Approval']>('/activities/{activityId}/approvals', 'post', 201, approved ? 'approved' : 'rejected');
       approval.candidateId = candidate.candidateId;
-      approval.approvalId = `appr-mock-${jobNumber(candidate.jobId)}`;
+      approval.approvalId = `appr-mock-${approvals.length + 1}`;
       if (approved) {
-        activity.publishedPlan = sample<Schema['ActivityList']>('/activities', 'get', 200, 'afterApproval').items[0]!.publishedPlan;
-        const fixture = sample<Schema['TaskList']>('/me/tasks', 'get', 200).items[0]!;
-        tasks.push({ ...fixture, taskId: `tsk-mock-${tasks.length + 1}`, planVersionId: activity.publishedPlan.planVersionId });
+        const previous = activity.publishedPlan;
+        const version = previous.version + 1;
+        const publicationId = `pub-mock-${version}`;
+        const planVersionId = `plan-v${version}`;
+        activity.publishedPlan = {
+          planVersionId, version, venue: { venueId: candidate.toVenueId, name: candidate.toVenueName },
+          publishedAt: approval.decidedAt, announcement: `活动已换至${candidate.toVenueName}，时间照旧。`,
+        };
+        approval.publishedPlanVersionId = planVersionId;
+        approval.publicationId = publicationId;
+        publications.push({ publicationId, approvalId: approval.approvalId, previous, published: activity.publishedPlan });
+        field.addTask(field.staff(), `到${candidate.toVenueName}引导入场`, publicationId);
       }
+      approvals.push({ ...approval, actorId: user.userId, comment: payload.comment });
       return remember(201, approval);
     }
-    const taskRoute = /^tasks\/([^/]+)\/feedback$/.exec(route);
-    if (post && taskRoute) {
-      if (user.role !== 'STAFF') return forbidden();
-      const task = tasks.find((entry) => entry.taskId === taskRoute[1]);
-      if (!task) return error(404, 'NOT_FOUND', '任务不存在');
-      const payload = JSON.parse(body) as Schema['FeedbackInput'];
-      if (task.version !== payload.expectedVersion) return error(409, 'TASK_VERSION_CONFLICT', '任务版本已更新');
-      if (task.status !== 'ASSIGNED' || payload.status !== 'ARRIVED') return error(409, 'INVALID_TASK_TRANSITION', '无效的任务状态变化');
-      task.status = 'ARRIVED';
-      task.version++;
-      return remember(200, task);
+    try {
+      const taskRoute = /^tasks\/([^/]+)\/feedback$/.exec(route);
+      if (taskRoute) {
+        if (user.role !== 'STAFF') return forbidden();
+        return remember(200, field.feedback(taskRoute[1]!, user.userId, JSON.parse(body) as Schema['FeedbackInput']));
+      }
+      if (user.role !== 'COMMANDER') return forbidden();
+      const output = field.write(route, user.userId, body);
+      if (output) return remember(...output);
+    } catch (problem) {
+      if (problem instanceof MockOperationError) return error(problem.status, problem.code, problem.message);
+      if (problem instanceof SyntaxError) return error(400, 'INVALID_REQUEST', '请求内容无效');
+      throw problem;
     }
     return error(404, 'NOT_FOUND', '对象不存在');
   };
 }
-
-function jobNumber(jobId: string) { return jobId.split('-').at(-1); }
