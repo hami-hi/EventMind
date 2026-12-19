@@ -41,15 +41,20 @@ export function Incidents(props: IncidentProps) {
       {error != null && <Failure error={error} />}
       {loading && !items.length && <Empty>正在读取异常记录…</Empty>}
       {!loading && error == null && !items.length && <Empty>当前活动暂无异常记录</Empty>}
-      {items.length > 0 && <ul className="incident-list">{items.map((entry) => <li key={entry.incidentId}>
-        <button className="incident" type="button" aria-pressed={selectedId === entry.incidentId} onClick={() => choose(entry.incidentId)}>
-          <span className="incident-body"><span className="incident-title">{entry.description}</span>
-            <span className="meta">{formatDate(entry.occurredAt)} · {entry.venueId}</span>
-            <span className="meta">{entry.type === 'TASK_EXCEPTION' ? '任务异常' : '场地故障'} · 上报人 {entry.reportedBy}{entry.taskId && ` · 任务 ${entry.taskId}`}</span>
-            {entry.riskTags.length > 0 && <span className="risk-tags">{entry.riskTags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
-          </span><span className={`pill risk-${entry.riskSeverity.toLowerCase()}`}>{risk[entry.riskSeverity]}</span><ChevronRight size={17} />
-        </button>
-      </li>)}</ul>}
+      {items.length > 0 && <ul className="incident-list">{items.map((entry) => {
+        const taskException = entry.type === 'TASK_EXCEPTION';
+        // A generic task exception does not change venue availability.
+        const tags = taskException ? entry.riskTags.filter((tag) => tag !== '场地停用') : entry.riskTags;
+        return <li key={entry.incidentId}>
+          <button className="incident" type="button" aria-pressed={selectedId === entry.incidentId} onClick={() => choose(entry.incidentId)}>
+            <span className="incident-body"><span className="incident-title">{entry.description}</span>
+              <span className="meta">{formatDate(entry.occurredAt)} · {entry.venueId}</span>
+              <span className="meta">{taskException ? '任务异常' : '场地故障'} · 上报人 {entry.reportedBy}{entry.taskId && ` · 任务 ${entry.taskId}`}</span>
+              {tags.length > 0 && <span className="risk-tags">{tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+            </span><span className={`pill risk-${entry.riskSeverity.toLowerCase()}`}>{risk[entry.riskSeverity]}</span><ChevronRight size={17} />
+          </button>
+        </li>;
+      })}</ul>}
     </div>
     {report && <IncidentReport {...props} close={() => setReport(false)} />}
   </section>;
